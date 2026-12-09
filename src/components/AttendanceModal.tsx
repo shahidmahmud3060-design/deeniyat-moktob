@@ -1,7 +1,8 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { DailyAttendanceRecord, Branch, TimeSlot, Student } from '../types';
-import { toBnNum, getDayNameBn, BENGALI_MONTHS, DIRECTOR_NAME, DIRECTOR_PHONE, DEVELOPER_NAME, DEVELOPER_PHONE } from '../utils/storage';
+import { toBnNum, getDayNameBn, BENGALI_MONTHS, DIRECTOR_NAME, DEVELOPER_NAME, formatDateDDMMYYYY } from '../utils/storage';
 import { translations, Language, ENGLISH_MONTHS } from '../utils/translations';
+import { exportMonthlyAttendancePng, printMonthlyAttendance } from '../utils/pdfExport';
 
 interface AttendanceModalProps {
   isOpen: boolean;
@@ -11,6 +12,7 @@ interface AttendanceModalProps {
   students?: Student[];
   onSaveRecord: (record: DailyAttendanceRecord) => void;
   defaultBranchId?: string;
+  isAdmin?: boolean;
   language?: Language;
 }
 
@@ -22,6 +24,7 @@ export const AttendanceModal: React.FC<AttendanceModalProps> = ({
   students = [],
   onSaveRecord,
   defaultBranchId,
+  isAdmin = false,
   language = 'bn',
 }) => {
   const isBn = language === 'bn';
@@ -34,7 +37,7 @@ export const AttendanceModal: React.FC<AttendanceModalProps> = ({
 
   // Daily Attendance Form states
   const [selectedBranchId, setSelectedBranchId] = useState<string>(() => {
-    if (defaultBranchId && defaultBranchId !== 'all') return defaultBranchId;
+    if (defaultBranchId && defaultBranchId !== 'all' && defaultBranchId !== 'none') return defaultBranchId;
     return safeBranches[0]?.id || '';
   });
 
@@ -44,18 +47,40 @@ export const AttendanceModal: React.FC<AttendanceModalProps> = ({
   const [newAdmission, setNewAdmission] = useState<string>('নেই');
   const [generatedPost, setGeneratedPost] = useState<string | null>(null);
   const [copySuccess, setCopySuccess] = useState(false);
+  const [saveSuccess, setSaveSuccess] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [pdfStatus, setPdfStatus] = useState<{ state: 'idle' | 'loading' | 'success' | 'error'; message: string }>({
+    state: 'idle',
+    message: '',
+  });
 
   // Month navigation for Monthly Report (Requirement 13)
   const now = new Date();
   const [reportYear, setReportYear] = useState<number>(now.getFullYear());
   const [reportMonthIdx, setReportMonthIdx] = useState<number>(now.getMonth()); // 0-11
 
+  const wasOpenRef = useRef(false);
+
   useEffect(() => {
-    if (!selectedBranchId && safeBranches.length > 0) {
-      setSelectedBranchId(safeBranches[0].id);
+    if (!isOpen) {
+      wasOpenRef.current = false;
+      return;
     }
-  }, [safeBranches, selectedBranchId]);
+    if (!wasOpenRef.current) {
+      wasOpenRef.current = true;
+      setActiveTab('daily');
+      setSaveSuccess(false);
+      setErrorMsg('');
+      setPdfStatus({ state: 'idle', message: '' });
+      if (defaultBranchId && defaultBranchId !== 'all' && defaultBranchId !== 'none' && safeBranches.some((b) => b.id === defaultBranchId)) {
+        setSelectedBranchId(defaultBranchId);
+      } else if (safeBranches.length > 0) {
+        setSelectedBranchId(safeBranches[0].id);
+      } else {
+        setSelectedBranchId('');
+      }
+    }
+  }, [isOpen, defaultBranchId, safeBranches]);
 
   if (!isOpen) return null;
 
@@ -69,6 +94,12 @@ export const AttendanceModal: React.FC<AttendanceModalProps> = ({
   const branchStudents = (students || []).filter((s) => s.branchId === currentBranch?.id);
   const registeredBoys = branchStudents.filter((s) => s.gender !== 'girl').length;
   const registeredGirls = branchStudents.filter((s) => s.gender === 'girl').length;
+
+  const isMonthlyAllCentres = selectedBranchId === 'all' && (isAdmin || safeBranches.length > 1);
+  const monthlyBranchObj = isMonthlyAllCentres ? null : (safeBranches.find((b) => b.id === selectedBranchId) || safeBranches[0] || null);
+  const monthlyDisplayBranchName = isMonthlyAllCentres
+    ? (isBn ? 'দ্বীনিয়াত মক্তব (সব কেন্দ্র একত্রে)' : 'Deeniyat Maktab (All Centres)')
+    : monthlyBranchObj?.name || branchName;
 
   // Requirement 13: মাস সিলেক্ট করে আগে ও পরের রিপোর্ট দেখা যাবে
   const handlePrevMonth = () => {
@@ -133,10 +164,12 @@ export const AttendanceModal: React.FC<AttendanceModalProps> = ({
     };
 
     onSaveRecord(newRecord);
+    setSaveSuccess(true);
+    setTimeout(() => setSaveSuccess(false), 3500);
 
     const postText = `📚 কেন্দ্রের নাম: ${currentBranch.name}
 📍 কেন্দ্রের স্থান: ${currentBranch.location}
-📅 তারিখ: ${toBnNum(date, isBn)}
+📅 তারিখ: ${formatDateDDMMYYYY(date, isBn)}
 🗓️ বার ও সময়: ${dayName}, ${timeSlot}
 👦 ছাত্র সংখ্যা: ${toBnNum(boys, isBn)} জন
 👧 ছাত্রী সংখ্যা: ${toBnNum(girls, isBn)} জন
@@ -165,15 +198,111 @@ export const AttendanceModal: React.FC<AttendanceModalProps> = ({
     }
   };
 
-  const handleSendWhatsApp = () => {
-    if (!generatedPost) return;
-    const url = `https://api.whatsapp.com/send?text=${encodeURIComponent(generatedPost)}`;
-    window.open(url, '_blank');
+  const WHATSAPP_GROUP_URL = 'https://chat.whatsapp.com/Jtj0v0e8LYWExexeRj0VLC?s=cl&p=a&iam=2';
+
+  const copyPostSyncFallback = (text: string) => {
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        void navigator.clipboard.writeText(text).catch(() => {});
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.left = '-9999px';
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
+    } catch {
+      // ignore clipboard errors silently
+    }
   };
 
-  const handlePrintA4 = () => {
-    window.print();
+  const handleSendWhatsApp = () => {
+    if (!generatedPost) return;
+    copyPostSyncFallback(generatedPost);
+    setCopySuccess(true);
+    setTimeout(() => setCopySuccess(false), 3500);
+
+    const groupUrlWithText = `${WHATSAPP_GROUP_URL}&text=${encodeURIComponent(generatedPost)}`;
+    const link = document.createElement('a');
+    link.href = groupUrlWithText;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
   };
+
+  const handlePrintMonthlyAttendance = async () => {
+    if (pdfStatus.state === 'loading') return;
+    setPdfStatus({
+      state: 'loading',
+      message: isBn ? 'দৈনিক উপস্থিতি বিবরণী প্রিন্ট প্রস্তুত হচ্ছে...' : 'Preparing daily attendance print...',
+    });
+    try {
+      const result = await printMonthlyAttendance({
+        branchName: monthlyDisplayBranchName,
+        branchDetails: monthlyBranchObj,
+        branches: safeBranches,
+        monthName: selectedMonthName,
+        monthNum: reportMonthIdx + 1,
+        yearNum: reportYear,
+        records: monthlyRecords,
+        isBn,
+      });
+      setPdfStatus({
+        state: 'success',
+        message: result.openedPreview
+          ? (isBn
+              ? `প্রিন্ট প্রিভিউ খোলা হয়েছে (${toBnNum(result.pageCount, isBn)} পৃষ্ঠা) — 'প্রিন্ট করুন' বাটনে চাপ দিন`
+              : `Print preview opened (${result.pageCount} page) — tap Print`)
+          : (isBn
+              ? `প্রিন্ট প্রস্তুত (${toBnNum(result.pageCount, isBn)} পৃষ্ঠা) — প্রিন্ট অপশন থেকে প্রিন্ট বা PDF সেভ করা যাবে`
+              : `Print ready (${result.pageCount} page) — you can print or save as PDF`),
+      });
+    } catch {
+      setPdfStatus({
+        state: 'error',
+        message: isBn ? 'প্রিন্ট প্রস্তুত করতে সমস্যা হয়েছে, আবার চেষ্টা করুন।' : 'Failed to prepare print.',
+      });
+    }
+  };
+
+  const handleDownloadMonthlyAttendancePng = async () => {
+    if (pdfStatus.state === 'loading') return;
+    setPdfStatus({
+      state: 'loading',
+      message: isBn ? 'দৈনিক উপস্থিতি বিবরণী PNG ছবি তৈরি হচ্ছে...' : 'Generating daily attendance PNG...',
+    });
+    try {
+      const result = await exportMonthlyAttendancePng({
+        branchName: monthlyDisplayBranchName,
+        branchDetails: monthlyBranchObj,
+        branches: safeBranches,
+        monthName: selectedMonthName,
+        monthNum: reportMonthIdx + 1,
+        yearNum: reportYear,
+        records: monthlyRecords,
+        isBn,
+      });
+      setPdfStatus({
+        state: 'success',
+        message: isBn
+          ? `দৈনিক উপস্থিতি বিবরণী PNG ডাউনলোড সম্পন্ন (${toBnNum(result.pageCount, isBn)}টি ছবি): ${result.fileName}`
+          : `Daily Attendance PNG downloaded (${result.pageCount} image): ${result.fileName}`,
+      });
+    } catch {
+      setPdfStatus({
+        state: 'error',
+        message: isBn ? 'PNG ছবি তৈরি করতে সমস্যা হয়েছে, আবার চেষ্টা করুন।' : 'Failed to generate PNG.',
+      });
+    }
+  };
+
+  const monthlyTotalAttendanceCount = monthlyRecords.reduce((sum, r) => sum + (Number(r.totalCount) || 0), 0);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-black/70 backdrop-blur-sm">
@@ -197,31 +326,41 @@ export const AttendanceModal: React.FC<AttendanceModalProps> = ({
           </button>
         </div>
 
-        {/* Tab Selection: দৈনিক উপস্থিতি ও মাসিক উপস্থিতি */}
+        {/* Tab Selection: Always show Daily Attendance Entry & Monthly Daily Attendance Summary */}
         <div className="flex border-b border-emerald-500/20 bg-slate-950/60 p-1.5 gap-1.5">
           <button
             type="button"
-            onClick={() => setActiveTab('daily')}
-            className={`flex-1 py-1.5 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 ${
+            onClick={() => {
+              setActiveTab('daily');
+              if ((selectedBranchId === 'all' || !selectedBranchId) && safeBranches.length > 0) {
+                setSelectedBranchId(safeBranches[0].id);
+              }
+            }}
+            className={`flex-1 py-1.5 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer ${
               activeTab === 'daily'
                 ? 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-md'
                 : 'text-gray-400 hover:text-white'
             }`}
           >
             <i className="fa-solid fa-calendar-day text-xs"></i>
-            <span>{isBn ? 'দৈনিক উপস্থিতি' : 'Daily Attendance'}</span>
+            <span>{isBn ? 'দৈনিক উপস্থিতি এন্ট্রি' : 'Daily Entry'}</span>
           </button>
           <button
             type="button"
-            onClick={() => setActiveTab('monthly')}
-            className={`flex-1 py-1.5 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 ${
+            onClick={() => {
+              setActiveTab('monthly');
+              if ((isAdmin || safeBranches.length > 1) && defaultBranchId === 'all') {
+                setSelectedBranchId('all');
+              }
+            }}
+            className={`flex-1 py-1.5 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer ${
               activeTab === 'monthly'
                 ? 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-md'
                 : 'text-gray-400 hover:text-white'
             }`}
           >
             <i className="fa-solid fa-calendar-week text-xs"></i>
-            <span>{isBn ? 'মাসিক উপস্থিতি' : 'Monthly Attendance'}</span>
+            <span>{isBn ? 'দৈনিক উপস্থিতি বিবরণী' : 'Monthly Report'}</span>
           </button>
         </div>
 
@@ -233,8 +372,15 @@ export const AttendanceModal: React.FC<AttendanceModalProps> = ({
               <form onSubmit={handlePostUpdate} className="bg-slate-800/80 border border-emerald-500/20 rounded-2xl p-3.5 space-y-3">
                 <div className="text-xs font-bold text-amber-300 flex items-center gap-1.5 border-b border-slate-700/60 pb-2">
                   <i className="fa-solid fa-pen-fancy text-xs"></i>
-                  <span>{isBn ? 'উপস্থিতি এন্ট্রি ফরম' : 'Daily Attendance Form'}</span>
+                  <span>{isBn ? 'দৈনিক উপস্থিতি এন্ট্রি ফরম' : 'Daily Attendance Form'}</span>
                 </div>
+
+                {saveSuccess && (
+                  <div className="bg-emerald-950/90 border border-emerald-400 text-emerald-200 text-xs px-3 py-2 rounded-xl flex items-center gap-1.5 shadow">
+                    <i className="fa-solid fa-circle-check text-emerald-400"></i>
+                    <span>{isBn ? 'দৈনিক উপস্থিতি সফলভাবে সংরক্ষিত হয়েছে!' : 'Daily attendance saved successfully!'}</span>
+                  </div>
+                )}
 
                 {errorMsg && (
                   <div className="bg-rose-950/90 border border-rose-500 text-rose-200 text-xs px-3 py-2 rounded-xl flex items-center gap-1.5 shadow">
@@ -396,7 +542,7 @@ export const AttendanceModal: React.FC<AttendanceModalProps> = ({
                     <button
                       type="button"
                       onClick={handleCopyText}
-                      className="bg-slate-800 hover:bg-slate-700 border border-emerald-400/50 text-emerald-200 font-bold py-2 rounded-xl text-xs flex items-center justify-center gap-1.5 active:scale-95 transition shadow"
+                      className="bg-slate-800 hover:bg-slate-700 border border-emerald-400/50 text-emerald-200 font-bold py-2 rounded-xl text-xs flex items-center justify-center gap-1.5 active:scale-95 transition shadow cursor-pointer"
                     >
                       <i className={`fa-solid ${copySuccess ? 'fa-check text-emerald-400' : 'fa-copy'}`}></i>
                       <span>{copySuccess ? (isBn ? 'কপি হয়েছে!' : 'Copied!') : (isBn ? 'লেখা কপি করুন' : 'Copy Text')}</span>
@@ -405,12 +551,20 @@ export const AttendanceModal: React.FC<AttendanceModalProps> = ({
                     <button
                       type="button"
                       onClick={handleSendWhatsApp}
-                      className="bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-2 rounded-xl text-xs flex items-center justify-center gap-1.5 active:scale-95 transition shadow"
+                      className="bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-2 rounded-xl text-xs flex items-center justify-center gap-1.5 active:scale-95 transition shadow cursor-pointer"
                     >
                       <i className="fa-brands fa-whatsapp text-sm"></i>
-                      <span>{isBn ? 'হোয়াটসঅ্যাপে পাঠান' : 'WhatsApp'}</span>
+                      <span>{isBn ? 'হোয়াটসঅ্যাপ গ্রুপে পাঠান' : 'Send to Group'}</span>
                     </button>
                   </div>
+
+                  {copySuccess && (
+                    <div className="text-[10.5px] bg-emerald-950/80 border border-emerald-400/40 text-emerald-200 px-2.5 py-1.5 rounded-xl text-center font-semibold">
+                      {isBn
+                        ? '✓ পোস্ট কপি হয়ে গেছে! গ্রুপ খুললে মেসেজ বক্সে Paste করে পাঠিয়ে দিন।'
+                        : '✓ Post copied! Paste in the opened WhatsApp group and send.'}
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -448,27 +602,43 @@ export const AttendanceModal: React.FC<AttendanceModalProps> = ({
                   onChange={(e) => setSelectedBranchId(e.target.value)}
                   className="w-full bg-slate-900 border border-emerald-500/30 rounded-xl px-2.5 py-1.5 text-xs text-emerald-200 font-bold outline-none"
                 >
-                  <option value="all">{isBn ? 'সব শাখা (একত্রে)' : 'All Centres'}</option>
-                  {branches.map((b) => (
-                    <option key={b.id} value={b.id}>
-                      {b.name}
-                    </option>
-                  ))}
+                  {(isAdmin || branches.length > 1) && <option value="all">{isBn ? 'সব শাখা (একত্রে)' : 'All Centres'}</option>}
+                  {branches.length === 0 ? (
+                    <option value="">{isBn ? 'কোনো কেন্দ্র যুক্ত নেই' : 'No centre connected'}</option>
+                  ) : (
+                    branches.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.name}
+                      </option>
+                    ))
+                  )}
                 </select>
               </div>
 
-              {/* Requirement 13: A4 Printable Beautiful Sheet */}
-              <div className="bg-slate-950 border border-emerald-500/30 rounded-2xl p-3 shadow-xl space-y-3 print:bg-white print:text-black">
+              {/* Monthly Attendance Preview Card + Full A4 PDF Download */}
+              <div className="bg-slate-950 border border-emerald-500/30 rounded-2xl p-3 shadow-xl space-y-3">
                 <div className="text-center border-b border-emerald-500/20 pb-2">
                   <h3 className="text-sm font-black text-emerald-300">{t.appTitle}</h3>
-                  <p className="text-xs font-bold text-white mt-0.5">{branchName}</p>
+                  <p className="text-xs font-bold text-white mt-0.5">{monthlyDisplayBranchName}</p>
                   <p className="text-[10px] text-amber-300 mt-0.5 font-bold">
-                    {isBn ? `মাসিক উপস্থিতি রেজিস্টার: ১ তারিখ হতে অদ্যবধি (${selectedMonthName} ${toBnNum(reportYear, isBn)})` : `Monthly Attendance: Day 1 onwards (${selectedMonthName} ${reportYear})`}
+                    {isBn ? `দৈনিক উপস্থিতি বিবরণী: ১ তারিখ হতে অদ্যবধি (${selectedMonthName} ${toBnNum(reportYear, isBn)})` : `Daily Attendance Report: Day 1 onwards (${selectedMonthName} ${reportYear})`}
                   </p>
                 </div>
 
+                {/* Summary Pill Row */}
+                <div className="grid grid-cols-2 gap-2 text-[11px]">
+                  <div className="bg-slate-900/90 border border-amber-500/25 rounded-xl px-2.5 py-1.5 flex items-center justify-between">
+                    <span className="text-gray-300">{isBn ? 'হাজিরা দিন:' : 'Entries:'}</span>
+                    <span className="font-black text-amber-300">{toBnNum(monthlyRecords.length, isBn)} দিন</span>
+                  </div>
+                  <div className="bg-slate-900/90 border border-emerald-500/25 rounded-xl px-2.5 py-1.5 flex items-center justify-between">
+                    <span className="text-gray-300">{isBn ? 'সর্বমোট উপস্থিতি:' : 'Total Attended:'}</span>
+                    <span className="font-black text-emerald-300">{toBnNum(monthlyTotalAttendanceCount, isBn)} জন</span>
+                  </div>
+                </div>
+
                 {monthlyRecords.length === 0 ? (
-                  <div className="text-center py-6 text-gray-400 text-xs border border-dashed border-emerald-500/20 rounded-xl">
+                  <div className="text-center py-5 text-gray-400 text-xs border border-dashed border-emerald-500/20 rounded-xl">
                     <p>{isBn ? 'এই মাসে কোনো দৈনিক উপস্থিতি এন্ট্রি পাওয়া যায়নি।' : 'No attendance entries for this month.'}</p>
                   </div>
                 ) : (
@@ -477,53 +647,93 @@ export const AttendanceModal: React.FC<AttendanceModalProps> = ({
                       <thead>
                         <tr className="bg-slate-900 text-emerald-300 border-b border-slate-700">
                           <th className="p-1.5">{isBn ? 'তারিখ' : 'Date'}</th>
-                          <th className="p-1.5">{isBn ? 'বার/সময়' : 'Day/Time'}</th>
+                          <th className="p-1.5">{isBn ? 'কেন্দ্র / সময়' : 'Centre / Time'}</th>
                           <th className="p-1.5 text-center">{isBn ? 'ছাত্র' : 'Boys'}</th>
                           <th className="p-1.5 text-center">{isBn ? 'ছাত্রী' : 'Girls'}</th>
                           <th className="p-1.5 text-center">{isBn ? 'মোট' : 'Total'}</th>
                         </tr>
                       </thead>
                       <tbody>
-                        {monthlyRecords.map((r, idx) => (
-                          <tr key={r.id} className={idx % 2 === 0 ? 'bg-slate-900/50' : 'bg-slate-950'}>
-                            <td className="p-1.5 border-b border-slate-800 font-mono font-bold text-white">
-                              {toBnNum(r.date.split('-')[2], isBn)}-{toBnNum(reportMonthIdx + 1, isBn)}
-                            </td>
-                            <td className="p-1.5 border-b border-slate-800 text-gray-300">
-                              {r.dayName}, {r.timeSlot}
-                            </td>
-                            <td className="p-1.5 border-b border-slate-800 text-center text-blue-300 font-bold">
-                              {toBnNum(r.boysCount, isBn)}
-                            </td>
-                            <td className="p-1.5 border-b border-slate-800 text-center text-pink-300 font-bold">
-                              {toBnNum(r.girlsCount, isBn)}
-                            </td>
-                            <td className="p-1.5 border-b border-slate-800 text-center text-emerald-300 font-black">
-                              {toBnNum(r.totalCount, isBn)}
-                            </td>
-                          </tr>
-                        ))}
+                        {monthlyRecords.map((r, idx) => {
+                          const recBranch = safeBranches.find((b) => b.id === r.branchId)?.name || r.branchName;
+                          return (
+                            <tr key={r.id} className={idx % 2 === 0 ? 'bg-slate-900/50' : 'bg-slate-950'}>
+                              <td className="p-1.5 border-b border-slate-800 font-sutonny font-bold text-white whitespace-nowrap">
+                                {formatDateDDMMYYYY(r.date, isBn)}
+                              </td>
+                              <td className="p-1.5 border-b border-slate-800 text-gray-300">
+                                <div className="text-teal-300 font-bold truncate max-w-[125px]">{recBranch}</div>
+                                <div className="text-[9px] text-gray-400">{r.dayName}, {r.timeSlot}</div>
+                              </td>
+                              <td className="p-1.5 border-b border-slate-800 text-center text-blue-300 font-bold">
+                                {toBnNum(r.boysCount, isBn)}
+                              </td>
+                              <td className="p-1.5 border-b border-slate-800 text-center text-pink-300 font-bold">
+                                {toBnNum(r.girlsCount, isBn)}
+                              </td>
+                              <td className="p-1.5 border-b border-slate-800 text-center text-emerald-300 font-black">
+                                {toBnNum(r.totalCount, isBn)}
+                              </td>
+                            </tr>
+                          );
+                        })}
                       </tbody>
                     </table>
                   </div>
                 )}
 
-                {/* Director & Developer Signatures in A4 view */}
-                <div className="pt-2 border-t border-slate-800 text-[9px] text-gray-400 flex justify-between">
-                  <span>{t.directorLabel} {DIRECTOR_NAME}</span>
-                  <span>{t.developerLabel} {DEVELOPER_NAME}</span>
+                {/* Director & Developer Signatures */}
+                <div className="pt-1.5 border-t border-slate-800 text-[8.5px] text-gray-400 flex justify-between gap-2">
+                  <span className="truncate">{t.directorLabel} {DIRECTOR_NAME}</span>
+                  <span className="truncate text-right">{t.developerLabel} {DEVELOPER_NAME}</span>
                 </div>
               </div>
 
-              {/* Requirement 13: A4 সাইজে ডাউনলোড / প্রিন্ট বোতাম */}
-              <button
-                type="button"
-                onClick={handlePrintA4}
-                className="w-full bg-gradient-to-r from-emerald-700 to-teal-700 hover:from-emerald-600 hover:to-teal-600 text-white font-extrabold py-2.5 rounded-xl text-xs flex items-center justify-center gap-1.5 active:scale-95 transition shadow"
-              >
-                <i className="fa-solid fa-print"></i>
-                <span>{isBn ? 'A4 সাইজে মাসিক উপস্থিতি প্রিন্ট / ডাউনলোড' : 'Download / Print A4 Attendance'}</span>
-              </button>
+              {pdfStatus.state !== 'idle' && (
+                <div
+                  className={`p-2.5 rounded-xl border text-[11px] font-bold flex items-center gap-2 ${
+                    pdfStatus.state === 'loading'
+                      ? 'bg-cyan-950/80 border-cyan-500/40 text-cyan-200'
+                      : pdfStatus.state === 'success'
+                      ? 'bg-emerald-950/80 border-emerald-500/40 text-emerald-200'
+                      : 'bg-rose-950/80 border-rose-500/40 text-rose-200'
+                  }`}
+                >
+                  <i
+                    className={`fa-solid ${
+                      pdfStatus.state === 'loading'
+                        ? 'fa-spinner fa-spin'
+                        : pdfStatus.state === 'success'
+                        ? 'fa-circle-check text-emerald-400'
+                        : 'fa-triangle-exclamation text-rose-400'
+                    }`}
+                  ></i>
+                  <span className="break-all">{pdfStatus.message}</span>
+                </div>
+              )}
+
+              {/* Daily Attendance Report Only: Download PNG & Print */}
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  disabled={pdfStatus.state === 'loading'}
+                  onClick={handleDownloadMonthlyAttendancePng}
+                  className="bg-gradient-to-r from-teal-600 to-blue-600 hover:from-teal-500 hover:to-blue-500 disabled:opacity-60 text-white font-black py-2.5 px-2 rounded-xl text-xs flex items-center justify-center gap-1.5 active:scale-95 transition shadow-lg cursor-pointer whitespace-nowrap"
+                >
+                  <i className={`fa-solid ${pdfStatus.state === 'loading' ? 'fa-spinner fa-spin' : 'fa-image'} text-[11px]`}></i>
+                  <span>{isBn ? 'PNG ডাউনলোড' : 'Download PNG'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={pdfStatus.state === 'loading'}
+                  onClick={handlePrintMonthlyAttendance}
+                  className="bg-slate-800 hover:bg-slate-700 border border-emerald-400/50 disabled:opacity-60 text-white font-black py-2.5 px-2 rounded-xl text-xs flex items-center justify-center gap-1.5 active:scale-95 transition shadow-lg cursor-pointer whitespace-nowrap"
+                >
+                  <i className={`fa-solid ${pdfStatus.state === 'loading' ? 'fa-spinner fa-spin' : 'fa-print'} text-emerald-300 text-[11px]`}></i>
+                  <span>{isBn ? 'প্রিন্ট' : 'Print'}</span>
+                </button>
+              </div>
             </div>
           )}
         </div>

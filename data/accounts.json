@@ -1,0 +1,25 @@
+{
+  "_meta": {
+    "adminConfigured": false
+  },
+  "nafiz007khira@gmail.com": {
+    "identifier": "nafiz007khira@gmail.com",
+    "password": "786200",
+    "name": "প্রধান অ্যাডমিন",
+    "role": "admin",
+    "assignedBranchId": "all",
+    "isActive": true,
+    "createdAt": "2026-11-14T05:14:57.096Z",
+    "lastUpdated": "2026-11-14T05:15:14.538Z"
+  },
+  "admin": {
+    "identifier": "admin",
+    "password": "admin123",
+    "name": "প্রধান অ্যাডমিন (পরিচালক)",
+    "role": "admin",
+    "assignedBranchId": "all",
+    "isActive": true,
+    "createdAt": "2026-11-14T05:23:38.666Z",
+    "lastUpdated": "2026-11-14T05:23:38.667Z"
+  }
+}

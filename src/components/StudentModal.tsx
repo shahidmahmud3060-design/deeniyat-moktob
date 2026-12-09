@@ -1,16 +1,21 @@
 import React, { useState, useEffect } from 'react';
-import { Student, Branch, Gender } from '../types';
-import { DEENIYAT_CLASSES, toBnNum, sortStudentsByRoll } from '../utils/storage';
+import { Student, Branch, Gender, FeePayment } from '../types';
+import { DEENIYAT_CLASSES, BENGALI_MONTHS, toBnNum, sortStudentsByRoll, formatDateDDMMYYYY, matchesMonthYear, toTelHref, isValidMin11Mobile } from '../utils/storage';
 import { translations, Language } from '../utils/translations';
+import { exportMaktabReportPng, printMaktabReport } from '../utils/pdfExport';
+import { MonthYearPicker } from './MonthYearPicker';
 
 interface StudentModalProps {
   isOpen: boolean;
   onClose: () => void;
   students: Student[];
   branches: Branch[];
+  feePayments?: FeePayment[];
   mode?: 'add_only' | 'list_only' | 'both';
   onSaveStudent: (student: Student) => void;
   onDeleteStudent: (studentId: string) => void;
+  defaultBranchId?: string;
+  isAdmin?: boolean;
   language?: Language;
 }
 
@@ -57,9 +62,12 @@ export const StudentModal: React.FC<StudentModalProps> = ({
   onClose,
   students,
   branches,
+  feePayments = [],
   mode = 'both',
   onSaveStudent,
   onDeleteStudent,
+  defaultBranchId,
+  isAdmin = false,
   language = 'bn',
 }) => {
   const isBn = language === 'bn';
@@ -95,7 +103,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({
       setIsManualAdd(false);
       setEditingStudentId(null);
       const curBranch = branchId || safeBranches[0]?.id || '';
-      if (mode === 'list_only') {
+      if (isAdmin || mode === 'list_only') {
         setActiveTab('list');
       } else if (mode === 'add_only') {
         setActiveTab('add');
@@ -106,26 +114,57 @@ export const StudentModal: React.FC<StudentModalProps> = ({
         }
       }
     }
-  }, [mode, isOpen]);
+  }, [mode, isOpen, isAdmin]);
 
   // Search & Filter state for list view
   const [searchTerm, setSearchTerm] = useState('');
-  const [filterBranchId, setFilterBranchId] = useState('all');
+  const [filterBranchId, setFilterBranchId] = useState(() => (isAdmin || safeBranches.length > 1 ? 'all' : safeBranches[0]?.id || 'none'));
   const [filterGender, setFilterGender] = useState<'all' | 'boy' | 'girl'>('all');
 
-  // In-app Delete Confirmation state
+  useEffect(() => {
+    if (!isOpen) return;
+    const validDefault =
+      defaultBranchId && defaultBranchId !== 'all' && defaultBranchId !== 'none' && safeBranches.some((b) => b.id === defaultBranchId)
+        ? defaultBranchId
+        : safeBranches[0]?.id || '';
+    if (!isAdmin && safeBranches.length <= 1) {
+      setFilterBranchId(safeBranches[0]?.id || 'none');
+    } else if (defaultBranchId && defaultBranchId !== 'none') {
+      setFilterBranchId(defaultBranchId);
+    } else {
+      setFilterBranchId('all');
+    }
+    if (validDefault) {
+      setBranchId(validDefault);
+    } else {
+      setBranchId('');
+    }
+  }, [isOpen, isAdmin, defaultBranchId, safeBranches]);
+
+  // In-app Delete Confirmation & PDF Download state + Month selector
   const [studentToDelete, setStudentToDelete] = useState<{ id: string; name: string } | null>(null);
+  const [pdfMonth, setPdfMonth] = useState<number>(() => new Date().getMonth() + 1);
+  const [pdfYear, setPdfYear] = useState<number>(() => new Date().getFullYear());
+  const [pdfStatus, setPdfStatus] = useState<{ state: 'idle' | 'loading' | 'success' | 'error'; message: string }>({
+    state: 'idle',
+    message: '',
+  });
 
   // Check if roll already exists in the same branch AND same gender (Requirement: ছেলে ও মেয়েদের আলাদা রোল তৈরি হবে)
   const targetBranchId = branchId || safeBranches[0]?.id || '';
+  const inputRollNum = parseRollToNumber(roll);
   const duplicateStudent = roll.trim()
-    ? safeStudents.find(
-        (s) =>
-          s.id !== editingStudentId &&
-          s.branchId === targetBranchId &&
-          (s.gender === 'girl' ? 'girl' : 'boy') === gender &&
-          s.roll.trim().toLowerCase() === roll.trim().toLowerCase()
-      )
+    ? safeStudents.find((s) => {
+        if (s.id === editingStudentId) return false;
+        if (s.branchId !== targetBranchId) return false;
+        const sGender = s.gender === 'girl' ? 'girl' : 'boy';
+        if (sGender !== gender) return false;
+        const sRollNum = parseRollToNumber(s.roll);
+        if (inputRollNum !== null && sRollNum !== null) {
+          return inputRollNum === sRollNum;
+        }
+        return s.roll.trim().toLowerCase() === roll.trim().toLowerCase();
+      })
     : null;
 
   if (!isOpen) return null;
@@ -179,7 +218,24 @@ export const StudentModal: React.FC<StudentModalProps> = ({
       return;
     }
 
-    const currentBranch = branches.find((b) => b.id === targetBranchId);
+    const currentBranch = safeBranches.find((b) => b.id === targetBranchId);
+    if (!currentBranch) {
+      setErrorMsg(
+        isBn
+          ? 'কোনো কেন্দ্র নির্বাচিত নেই! শুধুমাত্র নির্দিষ্ট কেন্দ্রের অধীনেই শিক্ষার্থী যুক্ত করা যাবে।'
+          : 'No centre selected! Students can only be saved under a valid centre.'
+      );
+      return;
+    }
+
+    if (!isValidMin11Mobile(guardianPhone, true)) {
+      setErrorMsg(
+        isBn
+          ? 'অভিভাবকের মোবাইল নাম্বার ১১ ডিজিটের নিচে সেভ করা যাবে না! অনুগ্রহ করে কমপক্ষে ১১ ডিজিটের সঠিক মোবাইল নাম্বার লিখুন।'
+          : 'Mobile number cannot be saved with fewer than 11 digits! Please enter at least 11 digits.'
+      );
+      return;
+    }
 
     const studentData: Student = {
       id: editingStudentId || `student_${Date.now()}`,
@@ -187,8 +243,8 @@ export const StudentModal: React.FC<StudentModalProps> = ({
       roll: roll.trim(),
       gender,
       classLevel,
-      branchId: currentBranch ? currentBranch.id : 'no_branch',
-      branchLocation: currentBranch ? currentBranch.location : '',
+      branchId: currentBranch.id,
+      branchLocation: currentBranch.location,
       guardianPhone: guardianPhone.trim(),
       admissionDate: admissionDate || new Date().toISOString().split('T')[0],
       status: 'active',
@@ -244,10 +300,107 @@ export const StudentModal: React.FC<StudentModalProps> = ({
   const totalGirlsCount = branchStudents.filter((s) => s.gender === 'girl').length;
 
   const isFormVisible =
-    editingStudentId !== null ||
-    isManualAdd ||
-    mode === 'add_only' ||
-    (mode === 'both' && activeTab === 'add');
+    !isAdmin &&
+    (editingStudentId !== null ||
+      isManualAdd ||
+      mode === 'add_only' ||
+      (mode === 'both' && activeTab === 'add'));
+
+  const handleDownloadStudentsReport = async (format: 'png' | 'print') => {
+    if (pdfStatus.state === 'loading') return;
+    const m = pdfMonth;
+    const y = pdfYear;
+    const mPad = m < 10 ? `0${m}` : `${m}`;
+    const selectedFilterBr =
+      filterBranchId && filterBranchId !== 'all' && filterBranchId !== 'none'
+        ? safeBranches.find((b) => b.id === filterBranchId) || null
+        : safeBranches.length === 1
+        ? safeBranches[0]
+        : null;
+    const brName = selectedFilterBr
+      ? selectedFilterBr.name
+      : isBn
+      ? 'দ্বীনিয়াত মক্তব (সকল কেন্দ্র)'
+      : 'Deeniyat Maktab (All Centres)';
+
+    const safeFees = Array.isArray(feePayments) ? feePayments : [];
+    const monthFees = safeFees.filter(
+      (f) =>
+        (filterBranchId === 'all' || f.branchId === filterBranchId) &&
+        matchesMonthYear(f, m, y)
+    );
+    const totalMonthFee = monthFees.reduce((sum, f) => sum + (Number(f.amount) || 0), 0);
+    const hasFeeData = safeFees.length > 0;
+    const studentsLedger = hasFeeData
+      ? filteredStudents.map((s) => {
+          const paidSum = monthFees
+            .filter((f) => f.studentId === s.id)
+            .reduce((sum, f) => sum + (Number(f.amount) || 0), 0);
+          const br = safeBranches.find((b) => b.id === s.branchId);
+          return {
+            student: s,
+            branchName: br?.name || s.branchLocation || '-',
+            admissionMonthYearStr: s.admissionDate || '-',
+            paidAmount: paidSum,
+            isPaid: paidSum > 0,
+            dueMonthsCount: 0,
+          };
+        })
+      : undefined;
+
+    const isPrint = format === 'print';
+    const label = isPrint ? 'প্রিন্ট (PDF সেভ)' : 'PNG ছবি';
+    setPdfStatus({
+      state: 'loading',
+      message: isPrint
+        ? 'শিক্ষার্থীর তালিকা প্রিন্ট প্রস্তুত হচ্ছে...'
+        : 'শিক্ষার্থীর তালিকা PNG ছবি তৈরি হচ্ছে...',
+    });
+    try {
+      const payload = {
+        reportType: 'students' as const,
+        branchName: brName,
+        branchDetails: selectedFilterBr,
+        displayMMYYYY: `${mPad}:${y}`,
+        dashMMYYYY: `${mPad}-${y}`,
+        monthNameBn: BENGALI_MONTHS[m - 1] || 'মার্চ',
+        yearNum: y,
+        students: filteredStudents,
+        studentsLedger,
+        branches: safeBranches,
+        fees: monthFees,
+        bookSales: [],
+        otherIncomes: [],
+        expenses: [],
+        deposits: [],
+        totalFeeAmount: totalMonthFee,
+        teacherShare50: totalMonthFee * 0.5,
+        netFeeShare50: totalMonthFee * 0.5,
+        totalBookSalesAmount: 0,
+        totalBookBuyersCount: 0,
+        totalBookQtySold: 0,
+        totalOtherIncome: 0,
+        grossTotalIncome: totalMonthFee,
+        totalExpense: 0,
+        totalDeposited: 0,
+        netAccountBalance: totalMonthFee * 0.5,
+        isBn,
+      };
+      const res = isPrint
+        ? await printMaktabReport(payload)
+        : await exportMaktabReportPng(payload);
+      setPdfStatus({
+        state: 'success',
+        message: isPrint
+          ? (res.openedPreview
+              ? `প্রিন্ট প্রিভিউ খোলা হয়েছে (${toBnNum(res.pageCount, isBn)} পৃষ্ঠা) — 'প্রিন্ট করুন' বাটনে চাপ দিন`
+              : `প্রিন্ট প্রস্তুত (${toBnNum(res.pageCount, isBn)} পৃষ্ঠা) — প্রিন্ট অপশন থেকে প্রিন্ট বা PDF সেভ করা যাবে`)
+          : `ডাউনলোড সম্পন্ন (${toBnNum(res.pageCount, isBn)} পৃষ্ঠা ${label}): ${res.fileName}`,
+      });
+    } catch {
+      setPdfStatus({ state: 'error', message: `${label} করতে সমস্যা হয়েছে, আবার চেষ্টা করুন।` });
+    }
+  };
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-black/70 backdrop-blur-sm">
@@ -281,8 +434,8 @@ export const StudentModal: React.FC<StudentModalProps> = ({
           </button>
         </div>
 
-        {/* Tab Switcher (Visible only if mode === 'both') */}
-        {mode === 'both' && !editingStudentId && (
+        {/* Tab Switcher (Visible only if mode === 'both' and not Admin) */}
+        {!isAdmin && mode === 'both' && !editingStudentId && (
           <div className="flex border-b border-emerald-500/20 bg-slate-950/60 p-1.5 gap-1.5">
             <button
               type="button"
@@ -290,7 +443,8 @@ export const StudentModal: React.FC<StudentModalProps> = ({
                 setActiveTab('add');
                 setIsManualAdd(false);
                 if (!editingStudentId) {
-                  setRoll(getNextAvailableRollNumber(safeStudents, isBn));
+                  const curBranch = branchId || safeBranches[0]?.id || '';
+                  setRoll(getNextAvailableRollNumber(safeStudents, curBranch, gender, isBn));
                 }
               }}
               className={`flex-1 py-1.5 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 ${
@@ -432,7 +586,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder={isBn ? (gender === 'girl' ? 'যেমন: ফাতিমা জান্নাত' : 'যেমন: মুহাম্মদ তাওহীদ ইসলাম') : 'Student name'}
-                  className="w-full bg-slate-800 border border-emerald-500/30 rounded-xl px-3 py-2 text-xs text-white placeholder-gray-500 outline-none focus:border-emerald-400"
+                  className="w-full bg-slate-800 border border-emerald-500/30 rounded-xl px-3 py-2 text-sm font-sutonny text-white placeholder-gray-500 outline-none focus:border-emerald-400"
                 />
               </div>
 
@@ -472,7 +626,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({
                   </div>
                   {duplicateStudent ? (
                     <span className="text-[10px] text-rose-400 font-bold mt-1 block">
-                      ⚠️ রোল {toBnNum(roll, isBn)} ইতোমধ্যেই "{duplicateStudent.name}" এর জন্য ব্যবহৃত!
+                      ⚠️ রোল {toBnNum(roll, isBn)} ইতোমধ্যেই "<span className="font-sutonny">{duplicateStudent.name}</span>" এর জন্য ব্যবহৃত!
                     </span>
                   ) : (
                     !editingStudentId && (
@@ -518,10 +672,10 @@ export const StudentModal: React.FC<StudentModalProps> = ({
                     {isBn ? 'অভিভাবকের মোবাইল' : 'Guardian Mobile'}
                   </label>
                   <input
-                    type="text"
+                    type="tel"
                     value={guardianPhone}
                     onChange={(e) => setGuardianPhone(e.target.value)}
-                    placeholder="01711-XXXXXX"
+                    placeholder="01711000000"
                     className="w-full bg-slate-800 border border-emerald-500/30 rounded-xl px-3 py-2 text-xs text-white placeholder-gray-500 outline-none focus:border-emerald-400"
                   />
                 </div>
@@ -562,23 +716,78 @@ export const StudentModal: React.FC<StudentModalProps> = ({
           ) : (
             /* Student List View with Search & Edit / Delete */
             <div className="space-y-3">
-              {/* Quick Action: Add Student Button in List View */}
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[11px] text-emerald-300 font-bold">
-                  {isBn ? `মোট: ${toBnNum(filteredStudents.length, isBn)} জন শিক্ষার্থী` : `Total: ${filteredStudents.length} Students`}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    resetForm();
-                    setIsManualAdd(true);
-                  }}
-                  className="px-2.5 py-1 bg-emerald-600/30 hover:bg-emerald-600/50 border border-emerald-500/50 text-emerald-200 rounded-xl text-[11px] font-bold flex items-center gap-1 transition shadow-sm"
-                >
-                  <i className="fa-solid fa-user-plus text-[10px]"></i>
-                  <span>{isBn ? '+ নতুন শিক্ষার্থী ভর্তি' : '+ Add Student'}</span>
-                </button>
+              {/* Quick Action Header + Month Selector beside PDF Download */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] text-emerald-300 font-bold">
+                    {isBn ? `মোট: ${toBnNum(filteredStudents.length, isBn)} জন শিক্ষার্থী` : `Total: ${filteredStudents.length} Students`}
+                  </span>
+                  {!isAdmin && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        resetForm();
+                        setIsManualAdd(true);
+                      }}
+                      className="px-2.5 py-1 bg-emerald-600/30 hover:bg-emerald-600/50 border border-emerald-500/50 text-emerald-200 rounded-xl text-[11px] font-bold flex items-center gap-1 transition shadow-sm cursor-pointer"
+                    >
+                      <i className="fa-solid fa-user-plus text-[10px]"></i>
+                      <span>{isBn ? '+ নতুন ভর্তি' : '+ Add'}</span>
+                    </button>
+                  )}
+                </div>
+
+                {/* PNG Download + Print & Month Selector Side-by-Side */}
+                <div className="bg-slate-950/75 border border-cyan-500/30 rounded-2xl p-2 flex items-center gap-2">
+                  <div className="flex-1 min-w-0">
+                    <MonthYearPicker
+                      month={pdfMonth}
+                      year={pdfYear}
+                      onChange={(m, y) => {
+                        setPdfMonth(m);
+                        setPdfYear(y);
+                      }}
+                      isBn={isBn}
+                      compact
+                    />
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      disabled={pdfStatus.state === 'loading'}
+                      onClick={() => handleDownloadStudentsReport('png')}
+                      className="px-2.5 py-1.5 bg-gradient-to-r from-emerald-600 to-blue-600 hover:from-emerald-500 hover:to-blue-500 border border-emerald-300/40 text-white rounded-xl text-[11px] font-extrabold flex items-center gap-1 transition shadow cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                    >
+                      <i className={`fa-solid ${pdfStatus.state === 'loading' ? 'fa-spinner fa-spin' : 'fa-image'} text-[10px]`}></i>
+                      <span>PNG</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={pdfStatus.state === 'loading'}
+                      onClick={() => handleDownloadStudentsReport('print')}
+                      className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 border border-cyan-400/50 text-cyan-100 rounded-xl text-[11px] font-extrabold flex items-center gap-1 transition shadow cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                    >
+                      <i className={`fa-solid ${pdfStatus.state === 'loading' ? 'fa-spinner fa-spin' : 'fa-print'} text-cyan-300 text-[10px]`}></i>
+                      <span>{isBn ? 'প্রিন্ট' : 'Print'}</span>
+                    </button>
+                  </div>
+                </div>
               </div>
+
+              {pdfStatus.state !== 'idle' && (
+                <div
+                  className={`p-2 rounded-xl border text-[11px] font-bold flex items-center gap-1.5 ${
+                    pdfStatus.state === 'loading'
+                      ? 'bg-cyan-950/80 border-cyan-500/40 text-cyan-200'
+                      : pdfStatus.state === 'success'
+                      ? 'bg-emerald-950/80 border-emerald-500/40 text-emerald-200'
+                      : 'bg-rose-950/80 border-rose-500/40 text-rose-200'
+                  }`}
+                >
+                  <i className={`fa-solid ${pdfStatus.state === 'loading' ? 'fa-spinner fa-spin' : pdfStatus.state === 'success' ? 'fa-circle-check text-emerald-400' : 'fa-triangle-exclamation text-rose-400'}`}></i>
+                  <span className="break-all">{pdfStatus.message}</span>
+                </div>
+              )}
 
               {/* Search & Filter */}
               <div className="flex gap-2">
@@ -592,7 +801,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({
                     className="w-full bg-slate-800 border border-emerald-500/30 rounded-xl pl-8 pr-3 py-1.5 text-xs text-white placeholder-gray-500 outline-none focus:border-emerald-400"
                   />
                 </div>
-                {branches.length > 0 && (
+                {(branches.length > 1 || (branches.length > 0 && isAdmin)) && (
                   <select
                     value={filterBranchId}
                     onChange={(e) => setFilterBranchId(e.target.value)}
@@ -656,17 +865,19 @@ export const StudentModal: React.FC<StudentModalProps> = ({
                       ? 'এই ক্যাটাগরিতে বর্তমানে কোনো শিক্ষার্থী নিবন্ধিত নেই।'
                       : 'No students found in this category.'}
                   </p>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      resetForm();
-                      setIsManualAdd(true);
-                    }}
-                    className="mx-auto px-4 py-2 bg-gradient-to-r from-emerald-600 to-teal-600 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 shadow-lg active:scale-95 transition"
-                  >
-                    <i className="fa-solid fa-user-plus"></i>
-                    <span>{isBn ? 'নতুন শিক্ষার্থী ভর্তি করুন' : 'Admit Student'}</span>
-                  </button>
+                  {!isAdmin && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        resetForm();
+                        setIsManualAdd(true);
+                      }}
+                      className="mx-auto px-4 py-2 bg-gradient-to-r from-emerald-600 to-teal-600 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 shadow-lg active:scale-95 transition"
+                    >
+                      <i className="fa-solid fa-user-plus"></i>
+                      <span>{isBn ? 'নতুন শিক্ষার্থী ভর্তি করুন' : 'Admit Student'}</span>
+                    </button>
+                  )}
                 </div>
               ) : (
                 <div className="space-y-2 max-h-[50vh] overflow-y-auto pr-1">
@@ -681,7 +892,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({
                         <div className="flex items-start justify-between gap-2">
                           <div>
                             <div className="flex items-center gap-1.5 flex-wrap">
-                              <span className="text-xs font-bold text-white">{s.name}</span>
+                              <span className="font-sutonny text-sm font-bold text-white">{s.name}</span>
                               <span className={`text-[10px] px-1.5 py-0.2 rounded font-bold border ${
                                 isGirl
                                   ? 'bg-pink-950/80 text-pink-300 border-pink-500/40'
@@ -703,35 +914,41 @@ export const StudentModal: React.FC<StudentModalProps> = ({
                               {s.branchLocation && <span>({s.branchLocation})</span>}
                             </div>
                             {s.guardianPhone && (
-                              <div className="text-[10px] text-gray-400 mt-0.5 flex items-center gap-1">
+                              <a
+                                href={toTelHref(s.guardianPhone)}
+                                className="inline-flex items-center gap-1 text-[10px] text-emerald-300 hover:underline mt-0.5 font-mono"
+                                title={isBn ? 'সরাসরি কল করুন' : 'Call directly'}
+                              >
                                 <i className="fa-solid fa-phone text-[9px] text-emerald-400"></i>
                                 <span>{toBnNum(s.guardianPhone, isBn)}</span>
-                              </div>
+                              </a>
                             )}
-                            <div className="text-[9px] text-gray-500 mt-0.5">
-                              {isBn ? `ভর্তি: ${toBnNum(s.admissionDate, isBn)}` : `Admission: ${s.admissionDate}`}
+                            <div className="text-[9px] text-gray-400 mt-0.5">
+                              {isBn ? <>ভর্তি: <span className="font-sutonny text-gray-200">{formatDateDDMMYYYY(s.admissionDate, isBn)}</span></> : <>Admission: <span className="font-sutonny text-gray-200">{formatDateDDMMYYYY(s.admissionDate, isBn)}</span></>}
                             </div>
                           </div>
 
-                          {/* Edit & Delete Action Buttons */}
-                          <div className="flex flex-col gap-1 items-end shrink-0">
-                            <button
-                              type="button"
-                              onClick={() => handleStartEdit(s)}
-                              className="px-2 py-1 bg-amber-600/20 hover:bg-amber-600/40 border border-amber-500/40 text-amber-300 rounded-lg text-[10px] font-bold flex items-center gap-1 transition"
-                            >
-                              <i className="fa-solid fa-pen-to-square"></i>
-                              <span>{t.edit}</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleDelete(s.id, s.name)}
-                              className="px-2 py-1 bg-rose-600/20 hover:bg-rose-600/40 border border-rose-500/40 text-rose-300 rounded-lg text-[10px] font-bold flex items-center gap-1 transition"
-                            >
-                              <i className="fa-solid fa-trash-can"></i>
-                              <span>{t.delete}</span>
-                            </button>
-                          </div>
+                          {/* Edit & Delete Action Buttons (User/Teacher Only) */}
+                          {!isAdmin && (
+                            <div className="flex flex-col gap-1 items-end shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => handleStartEdit(s)}
+                                className="px-2 py-1 bg-amber-600/20 hover:bg-amber-600/40 border border-amber-500/40 text-amber-300 rounded-lg text-[10px] font-bold flex items-center gap-1 transition"
+                              >
+                                <i className="fa-solid fa-pen-to-square"></i>
+                                <span>{t.edit}</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDelete(s.id, s.name)}
+                                className="px-2 py-1 bg-rose-600/20 hover:bg-rose-600/40 border border-rose-500/40 text-rose-300 rounded-lg text-[10px] font-bold flex items-center gap-1 transition"
+                              >
+                                <i className="fa-solid fa-trash-can"></i>
+                                <span>{t.delete}</span>
+                              </button>
+                            </div>
+                          )}
                         </div>
                       </div>
                     );
@@ -763,7 +980,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({
             <div>
               <h4 className="text-base font-black text-white">শিক্ষার্থী ডিলিট নিশ্চিতকরণ</h4>
               <p className="text-xs text-gray-200 mt-1 leading-relaxed">
-                আপনি কি নিশ্চিত যে শিক্ষার্থী <b className="text-amber-300">"{studentToDelete.name}"</b> এর সমস্ত তথ্য ডিলিট করতে চান?
+                আপনি কি নিশ্চিত যে শিক্ষার্থী <b className="font-sutonny text-sm text-amber-300">"{studentToDelete.name}"</b> এর সমস্ত তথ্য ডিলিট করতে চান?
               </p>
             </div>
             <div className="flex gap-2.5 pt-1">

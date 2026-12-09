@@ -92,8 +92,8 @@ export const translations: Record<Language, Translations> = {
     dateLabel: 'তারিখ:',
     dayLabel: 'বার:',
     timeLabel: 'সময়:',
-    allBranchesTotalMoney: 'সব কেন্দ্রের মোট টাকা:',
-    allBranchesOption: 'সব শাখা (একত্রে)',
+    allBranchesTotalMoney: 'কেন্দ্রের মোট টাকা:',
+    allBranchesOption: 'কেন্দ্র নির্বাচন করুন (সকল কেন্দ্র)',
     noBranchOption: 'কোনো কেন্দ্র যুক্ত নেই (যোগ করুন)',
     themeDark: 'ডার্ক',
     themeLight: 'লাইট',
@@ -142,7 +142,7 @@ export const translations: Record<Language, Translations> = {
     filterActiveNotice: 'ড্যাশবোর্ডের পরিসংখ্যান এখন ফিল্টারকৃত মাস অনুযায়ী প্রদর্শিত',
 
     directorLabel: 'পরিচালক:',
-    developerLabel: 'ডেভলপার:',
+    developerLabel: 'এপস প্রস্তুতকারক:',
     mobileLabel: 'মোবাইল:',
     rightsReserved: 'দ্বীনিয়াত মক্তব সাতক্ষীরা • সর্বস্বত্ব সংরক্ষিত',
 
@@ -169,8 +169,8 @@ export const translations: Record<Language, Translations> = {
     dateLabel: 'Date:',
     dayLabel: 'Day:',
     timeLabel: 'Time:',
-    allBranchesTotalMoney: 'All Centres Total:',
-    allBranchesOption: 'All Centres (Combined)',
+    allBranchesTotalMoney: 'Centre Total Money:',
+    allBranchesOption: 'Select Centre (All Centres)',
     noBranchOption: 'No Centres Added (Add Centre)',
     themeDark: 'Dark',
     themeLight: 'Light',
@@ -219,7 +219,7 @@ export const translations: Record<Language, Translations> = {
     filterActiveNotice: 'Dashboard statistics are now filtered for the selected month',
 
     directorLabel: 'Director:',
-    developerLabel: 'Developer:',
+    developerLabel: 'App Maker:',
     mobileLabel: 'Mobile:',
     rightsReserved: 'Deeniyat Maktab Satkhira • All rights reserved',
 

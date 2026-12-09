@@ -1,0 +1,809 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ========================================================
+    // Global Hardened Primitives
+    // ========================================================
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidHex64(val) {
+      return val is string && val.size() == 64 && val.matches('^[a-f0-9]+$');
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'nafiz007khira@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (
+        isVerifiedUser() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isOwner(uid) {
+      return isVerifiedUser() && request.auth.uid == uid;
+    }
+
+    function isValidAllowedUids(listVal) {
+      return listVal is list && listVal.size() >= 1 && listVal.size() <= 5 && listVal[0] is string;
+    }
+
+    function centreExists(branchId) {
+      return exists(/databases/$(database)/documents/centres/$(branchId));
+    }
+
+    function isCentreMember(branchId) {
+      return isVerifiedUser() && (
+        exists(/databases/$(database)/documents/centres/$(branchId)/members/$(request.auth.uid)) ||
+        (
+          centreExists(branchId) && (
+            get(/databases/$(database)/documents/centres/$(branchId)).data.ownerUid == request.auth.uid ||
+            (
+              get(/databases/$(database)/documents/centres/$(branchId)).data.teacherEmail is string &&
+              get(/databases/$(database)/documents/centres/$(branchId)).data.teacherEmail != '' &&
+              get(/databases/$(database)/documents/centres/$(branchId)).data.teacherEmail == request.auth.token.email
+            )
+          )
+        )
+      );
+    }
+
+    // ========================================================
+    // Entity Validation Blueprints (Anti-Update-Gap)
+    // ========================================================
+    function isValidAdminUser(data) {
+      return data.keys().hasAll(['uid', 'email', 'name', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'name', 'createdAt']) &&
+        isValidId(data.uid) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidUserProfile(data, uid) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'createdAt', 'updatedAt']) &&
+        data.uid == uid &&
+        isValidId(data.uid) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+        (data.role == 'admin' || data.role == 'teacher') &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidUserMembership(data, userId, branchId) {
+      return data.keys().hasAll(['uid', 'branchId', 'branchName', 'claimHash', 'role', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'branchId', 'branchName', 'claimHash', 'role', 'createdAt']) &&
+        data.uid == userId &&
+        data.branchId == branchId &&
+        isValidId(data.uid) &&
+        isValidId(data.branchId) &&
+        data.branchName is string && data.branchName.size() >= 1 && data.branchName.size() <= 150 &&
+        isValidId(data.claimHash) &&
+        (data.role == 'teacher' || data.role == 'admin') &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidTeacherProfile(data, teacherId) {
+      return data.keys().hasAll(['id', 'identifier', 'name', 'address', 'phone', 'qualification', 'assignedBranchId', 'isActive', 'ownerUid', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'identifier', 'name', 'address', 'phone', 'qualification', 'assignedBranchId', 'teacherEmail', 'isActive', 'ownerUid', 'createdAt', 'updatedAt']) &&
+        data.id == teacherId &&
+        isValidId(data.id) &&
+        data.identifier is string && data.identifier.size() >= 3 && data.identifier.size() <= 80 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.address is string && data.address.size() <= 250 &&
+        data.phone is string && data.phone.size() >= 3 && data.phone.size() <= 40 &&
+        data.qualification is string && data.qualification.size() <= 80 &&
+        data.assignedBranchId is string && data.assignedBranchId.size() >= 1 && data.assignedBranchId.size() <= 128 &&
+        (!('teacherEmail' in data) || (data.teacherEmail is string && data.teacherEmail.size() <= 200)) &&
+        data.isActive is bool &&
+        isValidId(data.ownerUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTeacherCredentials(data, teacherId) {
+      return data.keys().hasAll(['teacherId', 'password', 'claimHash', 'ownerUid', 'updatedAt']) &&
+        data.keys().hasOnly(['teacherId', 'password', 'claimHash', 'ownerUid', 'updatedAt']) &&
+        data.teacherId == teacherId &&
+        isValidId(data.teacherId) &&
+        data.password is string && data.password.size() <= 128 &&
+        data.claimHash is string && data.claimHash.size() <= 128 &&
+        isValidId(data.ownerUid) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCentreCredentials(data, branchId) {
+      return data.keys().hasAll(['branchId', 'teacherId', 'identifier', 'password', 'claimHash', 'ownerUid', 'updatedAt']) &&
+        data.keys().hasOnly(['branchId', 'teacherId', 'identifier', 'password', 'claimHash', 'ownerUid', 'updatedAt']) &&
+        data.branchId == branchId &&
+        isValidId(data.branchId) &&
+        isValidId(data.teacherId) &&
+        data.identifier is string && data.identifier.size() >= 3 && data.identifier.size() <= 80 &&
+        data.password is string && data.password.size() <= 128 &&
+        data.claimHash is string && data.claimHash.size() <= 128 &&
+        isValidId(data.ownerUid) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCentreClaim(data, claimHash) {
+      return data.keys().hasAll(['claimHash', 'branchId', 'branchName', 'teacherId', 'teacherName', 'active', 'claimedByUid', 'ownerUid', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['claimHash', 'branchId', 'branchName', 'teacherId', 'teacherName', 'active', 'claimedByUid', 'ownerUid', 'createdAt', 'updatedAt']) &&
+        data.claimHash == claimHash &&
+        isValidHex64(data.claimHash) &&
+        isValidId(data.branchId) &&
+        data.branchName is string && data.branchName.size() >= 1 && data.branchName.size() <= 150 &&
+        isValidId(data.teacherId) &&
+        data.teacherName is string && data.teacherName.size() >= 1 && data.teacherName.size() <= 120 &&
+        data.active is bool &&
+        data.claimedByUid is string && data.claimedByUid.size() <= 128 &&
+        isValidId(data.ownerUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCentre(data, branchId) {
+      return data.keys().hasAll(['id', 'name', 'location', 'timeSlot', 'teacherName', 'teacherPhone', 'ownerUid', 'allowedUids', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'name', 'location', 'timeSlot', 'jimmadarName', 'jimmadarPhone', 'teacherName', 'teacherPhone', 'teacherQualification', 'teacherEmail', 'monthlyFee', 'ownerUid', 'allowedUids', 'createdAtIso', 'createdAt', 'updatedAt']) &&
+        data.id == branchId &&
+        isValidId(data.id) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 150 &&
+        data.location is string && data.location.size() >= 1 && data.location.size() <= 250 &&
+        (data.timeSlot == 'সকাল' || data.timeSlot == 'দুপুর' || data.timeSlot == 'বিকাল' || data.timeSlot == 'রাত') &&
+        (!('jimmadarName' in data) || (data.jimmadarName is string && data.jimmadarName.size() <= 120)) &&
+        (!('jimmadarPhone' in data) || (data.jimmadarPhone is string && data.jimmadarPhone.size() <= 40)) &&
+        data.teacherName is string && data.teacherName.size() >= 1 && data.teacherName.size() <= 120 &&
+        data.teacherPhone is string && data.teacherPhone.size() >= 3 && data.teacherPhone.size() <= 40 &&
+        (!('teacherQualification' in data) || (data.teacherQualification is string && data.teacherQualification.size() <= 80)) &&
+        (!('teacherEmail' in data) || (data.teacherEmail is string && data.teacherEmail.size() <= 200)) &&
+        (!('monthlyFee' in data) || (data.monthlyFee is number && data.monthlyFee >= 0 && data.monthlyFee <= 1000000)) &&
+        (!('createdAtIso' in data) || (data.createdAtIso is string && data.createdAtIso.size() <= 64)) &&
+        isValidId(data.ownerUid) &&
+        isValidAllowedUids(data.allowedUids) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCentreMember(data, branchId, memberUid) {
+      return data.keys().hasAll(['uid', 'branchId', 'claimHash', 'email', 'name', 'role', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'branchId', 'claimHash', 'email', 'name', 'role', 'createdAt']) &&
+        data.uid == memberUid &&
+        data.branchId == branchId &&
+        isValidId(data.uid) &&
+        isValidId(data.branchId) &&
+        isValidId(data.claimHash) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        (data.role == 'teacher' || data.role == 'admin') &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidBookItem(data, branchId, bookId) {
+      return data.keys().hasAll(['id', 'branchId', 'name', 'stock', 'buyPrice', 'sellPrice', 'ownerUid', 'allowedUids', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'branchId', 'name', 'stock', 'buyPrice', 'sellPrice', 'classLevel', 'ownerUid', 'allowedUids', 'createdAt', 'updatedAt']) &&
+        data.id == bookId &&
+        data.branchId == branchId &&
+        isValidId(data.id) &&
+        isValidId(data.branchId) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 180 &&
+        data.stock is number && data.stock >= 0 && data.stock <= 1000000 &&
+        data.buyPrice is number && data.buyPrice >= 0 && data.buyPrice <= 1000000 &&
+        data.sellPrice is number && data.sellPrice >= 0 && data.sellPrice <= 1000000 &&
+        (!('classLevel' in data) || (data.classLevel is string && data.classLevel.size() <= 80)) &&
+        isValidId(data.ownerUid) &&
+        isValidAllowedUids(data.allowedUids) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidStudent(data, branchId, studentId) {
+      return data.keys().hasAll(['id', 'name', 'roll', 'gender', 'classLevel', 'branchId', 'branchLocation', 'guardianPhone', 'admissionDate', 'status', 'ownerUid', 'allowedUids', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'name', 'roll', 'gender', 'classLevel', 'branchId', 'branchLocation', 'guardianPhone', 'admissionDate', 'status', 'ownerUid', 'allowedUids', 'createdAt', 'updatedAt']) &&
+        data.id == studentId &&
+        data.branchId == branchId &&
+        isValidId(data.id) &&
+        isValidId(data.branchId) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 150 &&
+        data.roll is string && data.roll.size() >= 1 && data.roll.size() <= 30 &&
+        (data.gender == 'boy' || data.gender == 'girl') &&
+        data.classLevel is string && data.classLevel.size() >= 1 && data.classLevel.size() <= 80 &&
+        data.branchLocation is string && data.branchLocation.size() <= 250 &&
+        data.guardianPhone is string && data.guardianPhone.size() <= 40 &&
+        data.admissionDate is string && data.admissionDate.size() >= 4 && data.admissionDate.size() <= 40 &&
+        (data.status == 'active' || data.status == 'inactive') &&
+        isValidId(data.ownerUid) &&
+        isValidAllowedUids(data.allowedUids) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidFeePayment(data, branchId, paymentId) {
+      return data.keys().hasAll(['id', 'date', 'month', 'year', 'monthYear', 'studentId', 'studentName', 'studentRoll', 'branchId', 'amount', 'collectorName', 'ownerUid', 'allowedUids', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'date', 'month', 'year', 'monthYear', 'studentId', 'studentName', 'studentRoll', 'studentGender', 'branchId', 'amount', 'collectorName', 'receiptNo', 'note', 'ownerUid', 'allowedUids', 'createdAt', 'updatedAt']) &&
+        data.id == paymentId &&
+        data.branchId == branchId &&
+        isValidId(data.id) &&
+        isValidId(data.branchId) &&
+        data.date is string && data.date.size() >= 4 && data.date.size() <= 40 &&
+        data.month is string && data.month.size() >= 1 && data.month.size() <= 40 &&
+        data.year is number && data.year >= 2000 && data.year <= 2150 &&
+        data.monthYear is string && data.monthYear.size() >= 4 && data.monthYear.size() <= 20 &&
+        data.studentId is string && data.studentId.size() >= 1 && data.studentId.size() <= 128 &&
+        data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 150 &&
+        data.studentRoll is string && data.studentRoll.size() >= 1 && data.studentRoll.size() <= 30 &&
+        (!('studentGender' in data) || (data.studentGender == 'boy' || data.studentGender == 'girl')) &&
+        data.amount is number && data.amount >= 0 && data.amount <= 10000000 &&
+        data.collectorName is string && data.collectorName.size() <= 120 &&
+        (!('receiptNo' in data) || (data.receiptNo is string && data.receiptNo.size() <= 60)) &&
+        (!('note' in data) || (data.note is string && data.note.size() <= 300)) &&
+        isValidId(data.ownerUid) &&
+        isValidAllowedUids(data.allowedUids) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidExpense(data, branchId, expenseId) {
+      return data.keys().hasAll(['id', 'date', 'branchId', 'category', 'amount', 'description', 'ownerUid', 'allowedUids', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'date', 'branchId', 'category', 'amount', 'description', 'ownerUid', 'allowedUids', 'createdAt', 'updatedAt']) &&
+        data.id == expenseId &&
+        data.branchId == branchId &&
+        isValidId(data.id) &&
+        isValidId(data.branchId) &&
+        data.date is string && data.date.size() >= 4 && data.date.size() <= 40 &&
+        data.category is string && data.category.size() >= 1 && data.category.size() <= 120 &&
+        data.amount is number && data.amount >= 0 && data.amount <= 10000000 &&
+        data.description is string && data.description.size() <= 400 &&
+        isValidId(data.ownerUid) &&
+        isValidAllowedUids(data.allowedUids) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidDeposit(data, branchId, depositId) {
+      return data.keys().hasAll(['id', 'date', 'branchId', 'recipient', 'amount', 'depositedBy', 'ownerUid', 'allowedUids', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'date', 'branchId', 'recipient', 'amount', 'depositedBy', 'note', 'ownerUid', 'allowedUids', 'createdAt', 'updatedAt']) &&
+        data.id == depositId &&
+        data.branchId == branchId &&
+        isValidId(data.id) &&
+        isValidId(data.branchId) &&
+        data.date is string && data.date.size() >= 4 && data.date.size() <= 40 &&
+        data.recipient is string && data.recipient.size() >= 1 && data.recipient.size() <= 150 &&
+        data.amount is number && data.amount >= 0 && data.amount <= 10000000 &&
+        data.depositedBy is string && data.depositedBy.size() >= 1 && data.depositedBy.size() <= 150 &&
+        (!('note' in data) || (data.note is string && data.note.size() <= 300)) &&
+        isValidId(data.ownerUid) &&
+        isValidAllowedUids(data.allowedUids) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidOtherIncome(data, branchId, incomeId) {
+      return data.keys().hasAll(['id', 'date', 'branchId', 'category', 'title', 'amount', 'ownerUid', 'allowedUids', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'date', 'branchId', 'category', 'title', 'amount', 'donorName', 'source', 'ownerUid', 'allowedUids', 'createdAt', 'updatedAt']) &&
+        data.id == incomeId &&
+        data.branchId == branchId &&
+        isValidId(data.id) &&
+        isValidId(data.branchId) &&
+        data.date is string && data.date.size() >= 4 && data.date.size() <= 40 &&
+        data.category is string && data.category.size() >= 1 && data.category.size() <= 120 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 180 &&
+        data.amount is number && data.amount >= 0 && data.amount <= 10000000 &&
+        (!('donorName' in data) || (data.donorName is string && data.donorName.size() <= 150)) &&
+        (!('source' in data) || (data.source is string && data.source.size() <= 150)) &&
+        isValidId(data.ownerUid) &&
+        isValidAllowedUids(data.allowedUids) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidBookSale(data, branchId, saleId) {
+      return data.keys().hasAll(['id', 'date', 'studentId', 'studentName', 'studentRoll', 'bookId', 'bookName', 'quantity', 'unitPrice', 'discount', 'totalAmount', 'branchId', 'ownerUid', 'allowedUids', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'date', 'studentId', 'studentName', 'studentRoll', 'studentGender', 'bookId', 'bookName', 'quantity', 'unitPrice', 'discount', 'totalAmount', 'branchId', 'ownerUid', 'allowedUids', 'createdAt', 'updatedAt']) &&
+        data.id == saleId &&
+        data.branchId == branchId &&
+        isValidId(data.id) &&
+        isValidId(data.branchId) &&
+        data.date is string && data.date.size() >= 4 && data.date.size() <= 40 &&
+        data.studentId is string && data.studentId.size() >= 1 && data.studentId.size() <= 128 &&
+        data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 150 &&
+        data.studentRoll is string && data.studentRoll.size() >= 1 && data.studentRoll.size() <= 30 &&
+        (!('studentGender' in data) || (data.studentGender == 'boy' || data.studentGender == 'girl')) &&
+        data.bookId is string && data.bookId.size() >= 1 && data.bookId.size() <= 128 &&
+        data.bookName is string && data.bookName.size() >= 1 && data.bookName.size() <= 180 &&
+        data.quantity is number && data.quantity >= 1 && data.quantity <= 10000 &&
+        data.unitPrice is number && data.unitPrice >= 0 && data.unitPrice <= 1000000 &&
+        data.discount is number && data.discount >= 0 && data.discount <= 1000000 &&
+        data.totalAmount is number && data.totalAmount >= 0 && data.totalAmount <= 10000000 &&
+        isValidId(data.ownerUid) &&
+        isValidAllowedUids(data.allowedUids) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTeacherWithdrawal(data, branchId, withdrawalId) {
+      return data.keys().hasAll(['id', 'teacherName', 'branchId', 'date', 'amount', 'ownerUid', 'allowedUids', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'teacherName', 'branchId', 'date', 'amount', 'note', 'createdAtIso', 'ownerUid', 'allowedUids', 'createdAt', 'updatedAt']) &&
+        data.id == withdrawalId &&
+        data.branchId == branchId &&
+        isValidId(data.id) &&
+        isValidId(data.branchId) &&
+        data.teacherName is string && data.teacherName.size() >= 1 && data.teacherName.size() <= 150 &&
+        data.date is string && data.date.size() >= 4 && data.date.size() <= 40 &&
+        data.amount is number && data.amount >= 0 && data.amount <= 10000000 &&
+        (!('note' in data) || (data.note is string && data.note.size() <= 300)) &&
+        (!('createdAtIso' in data) || (data.createdAtIso is string && data.createdAtIso.size() <= 64)) &&
+        isValidId(data.ownerUid) &&
+        isValidAllowedUids(data.allowedUids) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAttendanceRecord(data, branchId, recordId) {
+      return data.keys().hasAll(['id', 'branchId', 'branchName', 'branchLocation', 'date', 'dayName', 'timeSlot', 'boysCount', 'girlsCount', 'totalCount', 'newAdmission', 'teacherName', 'ownerUid', 'allowedUids', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'branchId', 'branchName', 'branchLocation', 'date', 'dayName', 'timeSlot', 'boysCount', 'girlsCount', 'totalCount', 'newAdmission', 'teacherName', 'createdAtIso', 'ownerUid', 'allowedUids', 'createdAt', 'updatedAt']) &&
+        data.id == recordId &&
+        data.branchId == branchId &&
+        isValidId(data.id) &&
+        isValidId(data.branchId) &&
+        data.branchName is string && data.branchName.size() >= 1 && data.branchName.size() <= 150 &&
+        data.branchLocation is string && data.branchLocation.size() <= 250 &&
+        data.date is string && data.date.size() >= 4 && data.date.size() <= 40 &&
+        data.dayName is string && data.dayName.size() >= 1 && data.dayName.size() <= 40 &&
+        (data.timeSlot == 'সকাল' || data.timeSlot == 'দুপুর' || data.timeSlot == 'বিকাল' || data.timeSlot == 'রাত') &&
+        data.boysCount is number && data.boysCount >= 0 && data.boysCount <= 10000 &&
+        data.girlsCount is number && data.girlsCount >= 0 && data.girlsCount <= 10000 &&
+        data.totalCount is number && data.totalCount >= 0 && data.totalCount <= 20000 &&
+        data.newAdmission is string && data.newAdmission.size() >= 1 && data.newAdmission.size() <= 40 &&
+        data.teacherName is string && data.teacherName.size() >= 1 && data.teacherName.size() <= 150 &&
+        (!('createdAtIso' in data) || (data.createdAtIso is string && data.createdAtIso.size() <= 64)) &&
+        isValidId(data.ownerUid) &&
+        isValidAllowedUids(data.allowedUids) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // ========================================================
+    // Connection Probe Path (Non-existent healthcheck doc)
+    // ========================================================
+    match /test/connection {
+      allow get: if isVerifiedUser();
+      allow list, write: if false;
+    }
+
+    // ========================================================
+    // Admins Directory
+    // ========================================================
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && (isBootstrappedAdmin() || isOwner(adminUid));
+      allow list: if isBootstrappedAdmin();
+      allow create: if isValidId(adminUid) && isBootstrappedAdmin() && isValidAdminUser(incoming()) && incoming().uid == adminUid && incoming().createdAt == request.time;
+      allow update: if isValidId(adminUid) && isBootstrappedAdmin() && isValidAdminUser(incoming()) && incoming().uid == existing().uid && incoming().createdAt == existing().createdAt && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'name']);
+      allow delete: if isValidId(adminUid) && isBootstrappedAdmin();
+    }
+
+    // ========================================================
+    // User Profiles & Centre Memberships (PII Protected)
+    // ========================================================
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isBootstrappedAdmin();
+      allow create: if isValidId(userId) && isOwner(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        (incoming().role == 'teacher' || (incoming().role == 'admin' && isBootstrappedAdmin())) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) && isValidUserProfile(incoming(), userId) && (
+        (isAdmin() && incoming().uid == existing().uid && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'displayName', 'role', 'updatedAt'])) ||
+        (isOwner(userId) && incoming().uid == existing().uid && incoming().role == existing().role && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'displayName', 'updatedAt']))
+      );
+      allow delete: if isValidId(userId) && isAdmin();
+
+      match /memberships/{branchId} {
+        allow get: if isValidId(userId) && isValidId(branchId) && (isOwner(userId) || isAdmin());
+        allow list: if isBootstrappedAdmin() || (isOwner(userId) && resource.data.uid == request.auth.uid);
+        allow create: if isValidId(userId) && isValidId(branchId) &&
+          isValidUserMembership(incoming(), userId, branchId) &&
+          incoming().createdAt == request.time && (
+            isAdmin() || (
+              isOwner(userId) &&
+              incoming().role == 'teacher' &&
+              isValidHex64(incoming().claimHash) &&
+              exists(/databases/$(database)/documents/centreClaims/$(incoming().claimHash)) &&
+              get(/databases/$(database)/documents/centreClaims/$(incoming().claimHash)).data.branchId == branchId &&
+              get(/databases/$(database)/documents/centreClaims/$(incoming().claimHash)).data.active == true &&
+              existsAfter(/databases/$(database)/documents/centres/$(branchId)/members/$(userId))
+            )
+          );
+        allow update: if isValidId(userId) && isValidId(branchId) && isAdmin() && isValidUserMembership(incoming(), userId, branchId) && incoming().uid == existing().uid && incoming().branchId == existing().branchId && incoming().createdAt == existing().createdAt && incoming().diff(existing()).affectedKeys().hasOnly(['branchName', 'claimHash', 'role']);
+        allow delete: if isValidId(userId) && isValidId(branchId) && (isAdmin() || isOwner(userId));
+      }
+    }
+
+    // ========================================================
+    // Teachers Directory & Isolated Credentials (Admin-Only PII)
+    // ========================================================
+    match /teachers/{teacherId} {
+      allow get: if isValidId(teacherId) && isAdmin();
+      allow list: if isBootstrappedAdmin();
+      allow create: if isValidId(teacherId) && isAdmin() &&
+        isValidTeacherProfile(incoming(), teacherId) &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(teacherId) && isAdmin() &&
+        isValidTeacherProfile(incoming(), teacherId) &&
+        incoming().id == existing().id &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['identifier', 'name', 'address', 'phone', 'qualification', 'assignedBranchId', 'teacherEmail', 'isActive', 'updatedAt']);
+      allow delete: if isValidId(teacherId) && isAdmin();
+
+      match /private/credentials {
+        allow get: if isValidId(teacherId) && isAdmin();
+        allow list: if isBootstrappedAdmin();
+        allow create: if isValidId(teacherId) && isAdmin() &&
+          exists(/databases/$(database)/documents/teachers/$(teacherId)) &&
+          isValidTeacherCredentials(incoming(), teacherId) &&
+          incoming().ownerUid == request.auth.uid &&
+          incoming().updatedAt == request.time;
+        allow update: if isValidId(teacherId) && isAdmin() &&
+          isValidTeacherCredentials(incoming(), teacherId) &&
+          incoming().teacherId == existing().teacherId &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['password', 'claimHash', 'updatedAt']);
+        allow delete: if isValidId(teacherId) && isAdmin();
+      }
+    }
+
+    // ========================================================
+    // Zero-PII Centre Claim Tokens
+    // ========================================================
+    match /centreClaims/{claimHash} {
+      allow get: if isValidHex64(claimHash) && (isAdmin() || isVerifiedUser());
+      allow list: if isBootstrappedAdmin();
+      allow create: if isValidHex64(claimHash) && isAdmin() &&
+        isValidCentreClaim(incoming(), claimHash) &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidHex64(claimHash) && isValidCentreClaim(incoming(), claimHash) && (
+        (isAdmin() && incoming().claimHash == existing().claimHash && incoming().ownerUid == existing().ownerUid && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time && incoming().diff(existing()).affectedKeys().hasOnly(['branchId', 'branchName', 'teacherId', 'teacherName', 'active', 'claimedByUid', 'updatedAt'])) ||
+        (isVerifiedUser() && existing().active == true && (existing().claimedByUid == '' || existing().claimedByUid == request.auth.uid) && incoming().claimHash == existing().claimHash && incoming().branchId == existing().branchId && incoming().ownerUid == existing().ownerUid && incoming().createdAt == existing().createdAt && incoming().claimedByUid == request.auth.uid && incoming().updatedAt == request.time && incoming().diff(existing()).affectedKeys().hasOnly(['claimedByUid', 'updatedAt']))
+      );
+      allow delete: if isValidHex64(claimHash) && isAdmin();
+    }
+
+    // ========================================================
+    // Admin Master Book Catalog (Admin-Only)
+    // ========================================================
+    match /adminBooks/{bookId} {
+      allow get: if isValidId(bookId) && isAdmin();
+      allow list: if isBootstrappedAdmin();
+      allow create: if isValidId(bookId) && isAdmin() &&
+        isValidBookItem(incoming(), 'all', bookId) &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(bookId) && isAdmin() &&
+        isValidBookItem(incoming(), 'all', bookId) &&
+        incoming().id == existing().id &&
+        incoming().branchId == existing().branchId &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'stock', 'buyPrice', 'sellPrice', 'classLevel', 'allowedUids', 'updatedAt']);
+      allow delete: if isValidId(bookId) && isAdmin();
+    }
+
+    // ========================================================
+    // Centres Master Gate & Scoped Subcollections
+    // ========================================================
+    match /centres/{branchId} {
+      allow get: if isValidId(branchId) && (isAdmin() || isCentreMember(branchId));
+      allow list: if isBootstrappedAdmin() || (
+        isVerifiedUser() && (
+          resource.data.ownerUid == request.auth.uid ||
+          resource.data.teacherEmail == request.auth.token.email ||
+          (isValidAllowedUids(resource.data.allowedUids) && request.auth.uid in resource.data.allowedUids)
+        )
+      );
+      allow create: if isValidId(branchId) && isAdmin() &&
+        isValidCentre(incoming(), branchId) &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(branchId) && isAdmin() &&
+        isValidCentre(incoming(), branchId) &&
+        incoming().id == existing().id &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'location', 'timeSlot', 'jimmadarName', 'jimmadarPhone', 'teacherName', 'teacherPhone', 'teacherQualification', 'teacherEmail', 'monthlyFee', 'allowedUids', 'updatedAt']);
+      allow delete: if isValidId(branchId) && isAdmin();
+
+      // Per-Centre Isolated Credentials (Admin-Only PII)
+      match /private/credentials {
+        allow get: if isValidId(branchId) && isAdmin();
+        allow list: if isBootstrappedAdmin();
+        allow create: if isValidId(branchId) && isAdmin() &&
+          centreExists(branchId) &&
+          isValidCentreCredentials(incoming(), branchId) &&
+          incoming().ownerUid == request.auth.uid &&
+          incoming().updatedAt == request.time;
+        allow update: if isValidId(branchId) && isAdmin() &&
+          isValidCentreCredentials(incoming(), branchId) &&
+          incoming().branchId == existing().branchId &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['teacherId', 'identifier', 'password', 'claimHash', 'updatedAt']);
+        allow delete: if isValidId(branchId) && isAdmin();
+      }
+
+      // Centre Members
+      match /members/{memberUid} {
+        allow get: if isValidId(branchId) && isValidId(memberUid) && (isAdmin() || isOwner(memberUid) || isCentreMember(branchId));
+        allow list: if isBootstrappedAdmin() || (isVerifiedUser() && resource.data.uid == request.auth.uid);
+        allow create: if isValidId(branchId) && isValidId(memberUid) &&
+          centreExists(branchId) &&
+          isValidCentreMember(incoming(), branchId, memberUid) &&
+          incoming().createdAt == request.time && (
+            isAdmin() || (
+              isOwner(memberUid) &&
+              incoming().role == 'teacher' &&
+              isValidHex64(incoming().claimHash) &&
+              exists(/databases/$(database)/documents/centreClaims/$(incoming().claimHash)) &&
+              get(/databases/$(database)/documents/centreClaims/$(incoming().claimHash)).data.branchId == branchId &&
+              get(/databases/$(database)/documents/centreClaims/$(incoming().claimHash)).data.active == true &&
+              existsAfter(/databases/$(database)/documents/users/$(memberUid)/memberships/$(branchId))
+            )
+          );
+        allow update: if isValidId(branchId) && isValidId(memberUid) && isAdmin() && isValidCentreMember(incoming(), branchId, memberUid) && incoming().uid == existing().uid && incoming().branchId == existing().branchId && incoming().createdAt == existing().createdAt && incoming().diff(existing()).affectedKeys().hasOnly(['claimHash', 'email', 'name', 'role']);
+        allow delete: if isValidId(branchId) && isValidId(memberUid) && (isAdmin() || isOwner(memberUid));
+      }
+
+      // Centre Books
+      match /books/{bookId} {
+        allow get: if isValidId(branchId) && isValidId(bookId) && (isAdmin() || isCentreMember(branchId));
+        allow list: if isBootstrappedAdmin() || isCentreMember(branchId);
+        allow create: if isValidId(branchId) && isValidId(bookId) &&
+          centreExists(branchId) &&
+          (isAdmin() || isCentreMember(branchId)) &&
+          isValidBookItem(incoming(), branchId, bookId) &&
+          incoming().ownerUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isValidId(branchId) && isValidId(bookId) &&
+          centreExists(branchId) &&
+          (isAdmin() || isCentreMember(branchId)) &&
+          isValidBookItem(incoming(), branchId, bookId) &&
+          incoming().id == existing().id &&
+          incoming().branchId == existing().branchId &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'stock', 'buyPrice', 'sellPrice', 'classLevel', 'allowedUids', 'updatedAt']);
+        allow delete: if isValidId(branchId) && isValidId(bookId) && (isAdmin() || isCentreMember(branchId));
+      }
+
+      // Students
+      match /students/{studentId} {
+        allow get: if isValidId(branchId) && isValidId(studentId) && (isAdmin() || isCentreMember(branchId));
+        allow list: if isBootstrappedAdmin() || isCentreMember(branchId);
+        allow create: if isValidId(branchId) && isValidId(studentId) &&
+          centreExists(branchId) &&
+          (isAdmin() || isCentreMember(branchId)) &&
+          isValidStudent(incoming(), branchId, studentId) &&
+          incoming().ownerUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isValidId(branchId) && isValidId(studentId) &&
+          centreExists(branchId) &&
+          (isAdmin() || isCentreMember(branchId)) &&
+          isValidStudent(incoming(), branchId, studentId) &&
+          incoming().id == existing().id &&
+          incoming().branchId == existing().branchId &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'roll', 'gender', 'classLevel', 'branchLocation', 'guardianPhone', 'admissionDate', 'status', 'allowedUids', 'updatedAt']);
+        allow delete: if isValidId(branchId) && isValidId(studentId) && (isAdmin() || isCentreMember(branchId));
+      }
+
+      // Fee Payments
+      match /feePayments/{paymentId} {
+        allow get: if isValidId(branchId) && isValidId(paymentId) && (isAdmin() || isCentreMember(branchId));
+        allow list: if isBootstrappedAdmin() || isCentreMember(branchId);
+        allow create: if isValidId(branchId) && isValidId(paymentId) &&
+          centreExists(branchId) &&
+          (isAdmin() || isCentreMember(branchId)) &&
+          isValidFeePayment(incoming(), branchId, paymentId) &&
+          incoming().ownerUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isValidId(branchId) && isValidId(paymentId) &&
+          centreExists(branchId) &&
+          (isAdmin() || isCentreMember(branchId)) &&
+          isValidFeePayment(incoming(), branchId, paymentId) &&
+          incoming().id == existing().id &&
+          incoming().branchId == existing().branchId &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['date', 'month', 'year', 'monthYear', 'studentId', 'studentName', 'studentRoll', 'studentGender', 'amount', 'collectorName', 'receiptNo', 'note', 'allowedUids', 'updatedAt']);
+        allow delete: if isValidId(branchId) && isValidId(paymentId) && (isAdmin() || isCentreMember(branchId));
+      }
+
+      // Expenses
+      match /expenses/{expenseId} {
+        allow get: if isValidId(branchId) && isValidId(expenseId) && (isAdmin() || isCentreMember(branchId));
+        allow list: if isBootstrappedAdmin() || isCentreMember(branchId);
+        allow create: if isValidId(branchId) && isValidId(expenseId) &&
+          centreExists(branchId) &&
+          (isAdmin() || isCentreMember(branchId)) &&
+          isValidExpense(incoming(), branchId, expenseId) &&
+          incoming().ownerUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isValidId(branchId) && isValidId(expenseId) &&
+          centreExists(branchId) &&
+          (isAdmin() || isCentreMember(branchId)) &&
+          isValidExpense(incoming(), branchId, expenseId) &&
+          incoming().id == existing().id &&
+          incoming().branchId == existing().branchId &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['date', 'category', 'amount', 'description', 'allowedUids', 'updatedAt']);
+        allow delete: if isValidId(branchId) && isValidId(expenseId) && (isAdmin() || isCentreMember(branchId));
+      }
+
+      // Deposits
+      match /deposits/{depositId} {
+        allow get: if isValidId(branchId) && isValidId(depositId) && (isAdmin() || isCentreMember(branchId));
+        allow list: if isBootstrappedAdmin() || isCentreMember(branchId);
+        allow create: if isValidId(branchId) && isValidId(depositId) &&
+          centreExists(branchId) &&
+          (isAdmin() || isCentreMember(branchId)) &&
+          isValidDeposit(incoming(), branchId, depositId) &&
+          incoming().ownerUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isValidId(branchId) && isValidId(depositId) &&
+          centreExists(branchId) &&
+          (isAdmin() || isCentreMember(branchId)) &&
+          isValidDeposit(incoming(), branchId, depositId) &&
+          incoming().id == existing().id &&
+          incoming().branchId == existing().branchId &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['date', 'recipient', 'amount', 'depositedBy', 'note', 'allowedUids', 'updatedAt']);
+        allow delete: if isValidId(branchId) && isValidId(depositId) && (isAdmin() || isCentreMember(branchId));
+      }
+
+      // Other Incomes
+      match /otherIncomes/{incomeId} {
+        allow get: if isValidId(branchId) && isValidId(incomeId) && (isAdmin() || isCentreMember(branchId));
+        allow list: if isBootstrappedAdmin() || isCentreMember(branchId);
+        allow create: if isValidId(branchId) && isValidId(incomeId) &&
+          centreExists(branchId) &&
+          (isAdmin() || isCentreMember(branchId)) &&
+          isValidOtherIncome(incoming(), branchId, incomeId) &&
+          incoming().ownerUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isValidId(branchId) && isValidId(incomeId) &&
+          centreExists(branchId) &&
+          (isAdmin() || isCentreMember(branchId)) &&
+          isValidOtherIncome(incoming(), branchId, incomeId) &&
+          incoming().id == existing().id &&
+          incoming().branchId == existing().branchId &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['date', 'category', 'title', 'amount', 'donorName', 'source', 'allowedUids', 'updatedAt']);
+        allow delete: if isValidId(branchId) && isValidId(incomeId) && (isAdmin() || isCentreMember(branchId));
+      }
+
+      // Book Sales
+      match /bookSales/{saleId} {
+        allow get: if isValidId(branchId) && isValidId(saleId) && (isAdmin() || isCentreMember(branchId));
+        allow list: if isBootstrappedAdmin() || isCentreMember(branchId);
+        allow create: if isValidId(branchId) && isValidId(saleId) &&
+          centreExists(branchId) &&
+          (isAdmin() || isCentreMember(branchId)) &&
+          isValidBookSale(incoming(), branchId, saleId) &&
+          incoming().ownerUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isValidId(branchId) && isValidId(saleId) &&
+          centreExists(branchId) &&
+          (isAdmin() || isCentreMember(branchId)) &&
+          isValidBookSale(incoming(), branchId, saleId) &&
+          incoming().id == existing().id &&
+          incoming().branchId == existing().branchId &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['date', 'studentId', 'studentName', 'studentRoll', 'studentGender', 'bookId', 'bookName', 'quantity', 'unitPrice', 'discount', 'totalAmount', 'allowedUids', 'updatedAt']);
+        allow delete: if isValidId(branchId) && isValidId(saleId) && (isAdmin() || isCentreMember(branchId));
+      }
+
+      // Teacher Withdrawals
+      match /teacherWithdrawals/{withdrawalId} {
+        allow get: if isValidId(branchId) && isValidId(withdrawalId) && (isAdmin() || isCentreMember(branchId));
+        allow list: if isBootstrappedAdmin() || isCentreMember(branchId);
+        allow create: if isValidId(branchId) && isValidId(withdrawalId) &&
+          centreExists(branchId) &&
+          (isAdmin() || isCentreMember(branchId)) &&
+          isValidTeacherWithdrawal(incoming(), branchId, withdrawalId) &&
+          incoming().ownerUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isValidId(branchId) && isValidId(withdrawalId) &&
+          centreExists(branchId) &&
+          (isAdmin() || isCentreMember(branchId)) &&
+          isValidTeacherWithdrawal(incoming(), branchId, withdrawalId) &&
+          incoming().id == existing().id &&
+          incoming().branchId == existing().branchId &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['teacherName', 'date', 'amount', 'note', 'allowedUids', 'updatedAt']);
+        allow delete: if isValidId(branchId) && isValidId(withdrawalId) && (isAdmin() || isCentreMember(branchId));
+      }
+
+      // Attendance Records
+      match /attendanceRecords/{recordId} {
+        allow get: if isValidId(branchId) && isValidId(recordId) && (isAdmin() || isCentreMember(branchId));
+        allow list: if isBootstrappedAdmin() || isCentreMember(branchId);
+        allow create: if isValidId(branchId) && isValidId(recordId) &&
+          centreExists(branchId) &&
+          (isAdmin() || isCentreMember(branchId)) &&
+          isValidAttendanceRecord(incoming(), branchId, recordId) &&
+          incoming().ownerUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isValidId(branchId) && isValidId(recordId) &&
+          centreExists(branchId) &&
+          (isAdmin() || isCentreMember(branchId)) &&
+          isValidAttendanceRecord(incoming(), branchId, recordId) &&
+          incoming().id == existing().id &&
+          incoming().branchId == existing().branchId &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['branchName', 'branchLocation', 'date', 'dayName', 'timeSlot', 'boysCount', 'girlsCount', 'totalCount', 'newAdmission', 'teacherName', 'allowedUids', 'updatedAt']);
+        allow delete: if isValidId(branchId) && isValidId(recordId) && (isAdmin() || isCentreMember(branchId));
+      }
+    }
+  }
+}

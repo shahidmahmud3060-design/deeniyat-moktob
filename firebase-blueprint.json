@@ -1,0 +1,420 @@
+{
+  "entities": {
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized Maktab administrator record keyed by Firebase Auth UID",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "minLength": 3, "maxLength": 200 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "name", "createdAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile storing verified identity metadata",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "minLength": 3, "maxLength": 200 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["admin", "teacher"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "role", "createdAt", "updatedAt"]
+    },
+    "UserMembership": {
+      "title": "UserMembership",
+      "description": "Links an authenticated user UID to their assigned Maktab centre",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "branchId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "branchName": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "claimHash": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "role": { "type": "string", "enum": ["teacher", "admin"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "branchId", "branchName", "claimHash", "role", "createdAt"]
+    },
+    "TeacherProfile": {
+      "title": "TeacherProfile",
+      "description": "Admin-managed teacher directory profile (PII protected)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "identifier": { "type": "string", "minLength": 3, "maxLength": 80 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "address": { "type": "string", "minLength": 0, "maxLength": 250 },
+        "phone": { "type": "string", "minLength": 3, "maxLength": 40 },
+        "qualification": { "type": "string", "minLength": 0, "maxLength": 80 },
+        "assignedBranchId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "teacherEmail": { "type": "string", "minLength": 0, "maxLength": 200 },
+        "isActive": { "type": "boolean" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "identifier", "name", "address", "phone", "qualification", "assignedBranchId", "isActive", "ownerUid", "createdAt", "updatedAt"]
+    },
+    "TeacherCredentials": {
+      "title": "TeacherCredentials",
+      "description": "Isolated subcollection storing centre login password & claim hash (Admin-only)",
+      "type": "object",
+      "properties": {
+        "teacherId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "password": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "claimHash": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["teacherId", "password", "claimHash", "ownerUid", "updatedAt"]
+    },
+    "CentreCredentials": {
+      "title": "CentreCredentials",
+      "description": "Isolated Admin-only subcollection storing per-centre user ID, password & claim hash so multi-centre credentials never scramble",
+      "type": "object",
+      "properties": {
+        "branchId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "teacherId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "identifier": { "type": "string", "minLength": 3, "maxLength": 80 },
+        "password": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "claimHash": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["branchId", "teacherId", "identifier", "password", "claimHash", "ownerUid", "updatedAt"]
+    },
+    "CentreClaim": {
+      "title": "CentreClaim",
+      "description": "Zero-PII hashed claim token allowing verified teachers to link their centre via Admin-issued ID and password",
+      "type": "object",
+      "properties": {
+        "claimHash": { "type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[a-f0-9]+$" },
+        "branchId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "branchName": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "teacherId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "teacherName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "active": { "type": "boolean" },
+        "claimedByUid": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["claimHash", "branchId", "branchName", "teacherId", "teacherName", "active", "claimedByUid", "ownerUid", "createdAt", "updatedAt"]
+    },
+    "Centre": {
+      "title": "Centre",
+      "description": "Maktab centre document acting as the Master Gate for all centre records",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "location": { "type": "string", "minLength": 1, "maxLength": 250 },
+        "timeSlot": { "type": "string", "enum": ["সকাল", "দুপুর", "বিকাল", "রাত"] },
+        "jimmadarName": { "type": "string", "minLength": 0, "maxLength": 120 },
+        "jimmadarPhone": { "type": "string", "minLength": 0, "maxLength": 40 },
+        "teacherName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "teacherPhone": { "type": "string", "minLength": 3, "maxLength": 40 },
+        "teacherQualification": { "type": "string", "minLength": 0, "maxLength": 80 },
+        "teacherEmail": { "type": "string", "minLength": 0, "maxLength": 200 },
+        "monthlyFee": { "type": "number" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "allowedUids": { "type": "array" },
+        "createdAtIso": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "location", "timeSlot", "teacherName", "teacherPhone", "ownerUid", "allowedUids", "createdAt", "updatedAt"]
+    },
+    "CentreMember": {
+      "title": "CentreMember",
+      "description": "Membership authorization document under a Maktab centre",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "branchId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "claimHash": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["teacher", "admin"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "branchId", "claimHash", "email", "name", "role", "createdAt"]
+    },
+    "BookItem": {
+      "title": "BookItem",
+      "description": "Book inventory item scoped to a centre or admin catalog",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "branchId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "stock": { "type": "number" },
+        "buyPrice": { "type": "number" },
+        "sellPrice": { "type": "number" },
+        "classLevel": { "type": "string", "minLength": 0, "maxLength": 80 },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "allowedUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "branchId", "name", "stock", "buyPrice", "sellPrice", "ownerUid", "allowedUids", "createdAt", "updatedAt"]
+    },
+    "StudentRecord": {
+      "title": "StudentRecord",
+      "description": "Student enrolled in a Maktab centre",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "roll": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "gender": { "type": "string", "enum": ["boy", "girl"] },
+        "classLevel": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "branchId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "branchLocation": { "type": "string", "minLength": 0, "maxLength": 250 },
+        "guardianPhone": { "type": "string", "minLength": 0, "maxLength": 40 },
+        "admissionDate": { "type": "string", "minLength": 4, "maxLength": 40 },
+        "status": { "type": "string", "enum": ["active", "inactive"] },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "allowedUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "roll", "gender", "classLevel", "branchId", "branchLocation", "guardianPhone", "admissionDate", "status", "ownerUid", "allowedUids", "createdAt", "updatedAt"]
+    },
+    "FeePaymentRecord": {
+      "title": "FeePaymentRecord",
+      "description": "Monthly tuition fee payment for a student in a centre",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "date": { "type": "string", "minLength": 4, "maxLength": 40 },
+        "month": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "year": { "type": "number" },
+        "monthYear": { "type": "string", "minLength": 4, "maxLength": 20 },
+        "studentId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "studentName": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "studentRoll": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "studentGender": { "type": "string", "enum": ["boy", "girl"] },
+        "branchId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "amount": { "type": "number" },
+        "collectorName": { "type": "string", "minLength": 0, "maxLength": 120 },
+        "receiptNo": { "type": "string", "minLength": 0, "maxLength": 60 },
+        "note": { "type": "string", "minLength": 0, "maxLength": 300 },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "allowedUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "date", "month", "year", "monthYear", "studentId", "studentName", "studentRoll", "branchId", "amount", "collectorName", "ownerUid", "allowedUids", "createdAt", "updatedAt"]
+    },
+    "ExpenseRecord": {
+      "title": "ExpenseRecord",
+      "description": "Expense entry strictly scoped to a centre",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "date": { "type": "string", "minLength": 4, "maxLength": 40 },
+        "branchId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "category": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "amount": { "type": "number" },
+        "description": { "type": "string", "minLength": 0, "maxLength": 400 },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "allowedUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "date", "branchId", "category", "amount", "description", "ownerUid", "allowedUids", "createdAt", "updatedAt"]
+    },
+    "DepositRecord": {
+      "title": "DepositRecord",
+      "description": "Deposit entry handed over to teacher or director",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "date": { "type": "string", "minLength": 4, "maxLength": 40 },
+        "branchId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "recipient": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "amount": { "type": "number" },
+        "depositedBy": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "note": { "type": "string", "minLength": 0, "maxLength": 300 },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "allowedUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "date", "branchId", "recipient", "amount", "depositedBy", "ownerUid", "allowedUids", "createdAt", "updatedAt"]
+    },
+    "OtherIncomeRecord": {
+      "title": "OtherIncomeRecord",
+      "description": "Donation or other income entry scoped to a centre",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "date": { "type": "string", "minLength": 4, "maxLength": 40 },
+        "branchId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "category": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "amount": { "type": "number" },
+        "donorName": { "type": "string", "minLength": 0, "maxLength": 150 },
+        "source": { "type": "string", "minLength": 0, "maxLength": 150 },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "allowedUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "date", "branchId", "category", "title", "amount", "ownerUid", "allowedUids", "createdAt", "updatedAt"]
+    },
+    "BookSaleRecord": {
+      "title": "BookSaleRecord",
+      "description": "Book sale transaction scoped to a centre",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "date": { "type": "string", "minLength": 4, "maxLength": 40 },
+        "studentId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "studentName": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "studentRoll": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "studentGender": { "type": "string", "enum": ["boy", "girl"] },
+        "bookId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "bookName": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "quantity": { "type": "number" },
+        "unitPrice": { "type": "number" },
+        "discount": { "type": "number" },
+        "totalAmount": { "type": "number" },
+        "branchId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "allowedUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "date", "studentId", "studentName", "studentRoll", "bookId", "bookName", "quantity", "unitPrice", "discount", "totalAmount", "branchId", "ownerUid", "allowedUids", "createdAt", "updatedAt"]
+    },
+    "TeacherWithdrawalRecord": {
+      "title": "TeacherWithdrawalRecord",
+      "description": "Teacher 50% salary withdrawal entry scoped to a centre",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "teacherName": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "branchId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "date": { "type": "string", "minLength": 4, "maxLength": 40 },
+        "amount": { "type": "number" },
+        "note": { "type": "string", "minLength": 0, "maxLength": 300 },
+        "createdAtIso": { "type": "string", "minLength": 0, "maxLength": 64 },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "allowedUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "teacherName", "branchId", "date", "amount", "ownerUid", "allowedUids", "createdAt", "updatedAt"]
+    },
+    "AttendanceRecord": {
+      "title": "AttendanceRecord",
+      "description": "Daily attendance register snapshot for a Maktab centre",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "branchId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "branchName": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "branchLocation": { "type": "string", "minLength": 0, "maxLength": 250 },
+        "date": { "type": "string", "minLength": 4, "maxLength": 40 },
+        "dayName": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "timeSlot": { "type": "string", "enum": ["সকাল", "দুপুর", "বিকাল", "রাত"] },
+        "boysCount": { "type": "number" },
+        "girlsCount": { "type": "number" },
+        "totalCount": { "type": "number" },
+        "newAdmission": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "teacherName": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "createdAtIso": { "type": "string", "minLength": 0, "maxLength": 64 },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "allowedUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "branchId", "branchName", "branchLocation", "date", "dayName", "timeSlot", "boysCount", "girlsCount", "totalCount", "newAdmission", "teacherName", "ownerUid", "allowedUids", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Admin UID allowlist managed by bootstrapped admin"
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Authenticated user profile (owner or admin only)"
+    },
+    "/users/{userId}/memberships/{branchId}": {
+      "schema": { "$ref": "#/entities/UserMembership" },
+      "description": "Centres linked to an authenticated user"
+    },
+    "/teachers/{teacherId}": {
+      "schema": { "$ref": "#/entities/TeacherProfile" },
+      "description": "Admin-only teacher profiles directory"
+    },
+    "/teachers/{teacherId}/private/credentials": {
+      "schema": { "$ref": "#/entities/TeacherCredentials" },
+      "description": "Isolated Admin-only teacher credentials subcollection"
+    },
+    "/centreClaims/{claimHash}": {
+      "schema": { "$ref": "#/entities/CentreClaim" },
+      "description": "Zero-PII SHA-256 claim tokens for linking verified teacher accounts to a centre"
+    },
+    "/adminBooks/{bookId}": {
+      "schema": { "$ref": "#/entities/BookItem" },
+      "description": "Admin master book inventory catalog"
+    },
+    "/centres/{branchId}": {
+      "schema": { "$ref": "#/entities/Centre" },
+      "description": "Authoritative Maktab centres collection"
+    },
+    "/centres/{branchId}/private/credentials": {
+      "schema": { "$ref": "#/entities/CentreCredentials" },
+      "description": "Isolated Admin-only per-centre credentials subcollection"
+    },
+    "/centres/{branchId}/members/{memberUid}": {
+      "schema": { "$ref": "#/entities/CentreMember" },
+      "description": "Verified centre members under the Master Gate"
+    },
+    "/centres/{branchId}/books/{bookId}": {
+      "schema": { "$ref": "#/entities/BookItem" },
+      "description": "Centre-scoped book inventory"
+    },
+    "/centres/{branchId}/students/{studentId}": {
+      "schema": { "$ref": "#/entities/StudentRecord" },
+      "description": "Students enrolled in a centre"
+    },
+    "/centres/{branchId}/feePayments/{paymentId}": {
+      "schema": { "$ref": "#/entities/FeePaymentRecord" },
+      "description": "Fee payments collected in a centre"
+    },
+    "/centres/{branchId}/expenses/{expenseId}": {
+      "schema": { "$ref": "#/entities/ExpenseRecord" },
+      "description": "Expenses recorded for a centre"
+    },
+    "/centres/{branchId}/deposits/{depositId}": {
+      "schema": { "$ref": "#/entities/DepositRecord" },
+      "description": "Deposits recorded for a centre"
+    },
+    "/centres/{branchId}/otherIncomes/{incomeId}": {
+      "schema": { "$ref": "#/entities/OtherIncomeRecord" },
+      "description": "Donations and other income recorded for a centre"
+    },
+    "/centres/{branchId}/bookSales/{saleId}": {
+      "schema": { "$ref": "#/entities/BookSaleRecord" },
+      "description": "Book sales recorded for a centre"
+    },
+    "/centres/{branchId}/teacherWithdrawals/{withdrawalId}": {
+      "schema": { "$ref": "#/entities/TeacherWithdrawalRecord" },
+      "description": "Teacher 50% share withdrawals recorded for a centre"
+    },
+    "/centres/{branchId}/attendanceRecords/{recordId}": {
+      "schema": { "$ref": "#/entities/AttendanceRecord" },
+      "description": "Daily attendance records for a centre"
+    }
+  }
+}

@@ -1,7 +1,43 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@font-face {
+  font-family: 'SutonnyOMJ';
+  src: url('/fonts/SutonnyOMJ.ttf') format('truetype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Bengali Handwritten Signature';
+  src: url('/fonts/BenSenHandwriting.ttf') format('truetype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'BenSenHandwriting';
+  src: url('/fonts/BenSenHandwriting.ttf') format('truetype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+.font-sutonny {
+  font-family: 'SutonnyOMJ', 'SolaimanLipi', 'Noto Serif Bengali', serif !important;
+  font-synthesis: weight;
+  font-weight: 700;
+  font-size: 1.08em;
+  letter-spacing: 0.015em;
+  -webkit-text-stroke: 0.32px currentColor;
+  -webkit-font-smoothing: antialiased;
+}
 
 @layer base {
-  html, body {
+  html,
+  body {
     font-family: 'Hind Siliguri', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
     touch-action: pan-y;
     overflow-x: hidden;
@@ -9,30 +45,682 @@
   }
 }
 
-/* Glass & Theme utilities */
-.glass-card {
-  background: rgba(15, 23, 42, 0.75);
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* =========================================================
+   USER / TEACHER THEME (Emerald Green + Ocean Blue Blend)
+   ========================================================= */
+.theme-user.dark {
+  background-color: #03151b;
+  background-image:
+    radial-gradient(circle at 14% 0%, rgba(16, 185, 129, 0.28), transparent 46%),
+    radial-gradient(circle at 86% 16%, rgba(37, 99, 235, 0.26), transparent 44%),
+    radial-gradient(circle at 50% 90%, rgba(6, 182, 212, 0.18), transparent 52%);
+}
+
+.theme-user.light {
+  background-color: #f0fdf9;
+  background-image:
+    radial-gradient(circle at 18% 0%, rgba(16, 185, 129, 0.18), transparent 48%),
+    radial-gradient(circle at 85% 15%, rgba(37, 99, 235, 0.16), transparent 44%),
+    radial-gradient(circle at 50% 92%, rgba(20, 184, 166, 0.12), transparent 50%);
+}
+
+/* =========================================================
+   VISIBLE LIVE BANNER ANIMATION, WATER RIPPLE & SUCCESS TOAST
+   ========================================================= */
+@keyframes liveBannerAurora {
+  0% {
+    background-position: 0% 40%;
+  }
+  50% {
+    background-position: 100% 60%;
+  }
+  100% {
+    background-position: 0% 40%;
+  }
+}
+
+@keyframes liveOrbDriftA {
+  0%,
+  100% {
+    transform: translate3d(-10px, -4px, 0) scale(1);
+    opacity: 0.28;
+  }
+  50% {
+    transform: translate3d(110px, 18px, 0) scale(1.25);
+    opacity: 0.5;
+  }
+}
+
+@keyframes liveOrbDriftB {
+  0%,
+  100% {
+    transform: translate3d(10px, 4px, 0) scale(1);
+    opacity: 0.24;
+  }
+  50% {
+    transform: translate3d(-115px, -16px, 0) scale(1.26);
+    opacity: 0.46;
+  }
+}
+
+@keyframes liveEdgeSweep {
+  0% {
+    transform: translateX(-65%);
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 0.95;
+  }
+  100% {
+    transform: translateX(165%);
+    opacity: 0.35;
+  }
+}
+
+@keyframes liveMoteRise {
+  0% {
+    top: 103%;
+    transform: translate3d(0, 0, 0) scale(0.6);
+    opacity: 0;
+  }
+  10% {
+    opacity: 0.65;
+  }
+  45% {
+    top: 52%;
+    transform: translate3d(10px, 0, 0) scale(0.92);
+    opacity: 0.58;
+  }
+  80% {
+    top: 9%;
+    transform: translate3d(-7px, 0, 0) scale(1.08);
+    opacity: 0.66;
+    background-image: radial-gradient(
+      circle at 30% 28%,
+      rgba(255, 255, 255, 0.92) 0%,
+      rgba(255, 255, 255, 0.34) 44%,
+      rgba(255, 255, 255, 0.08) 100%
+    );
+    box-shadow:
+      inset 0 1px 4px rgba(255, 255, 255, 0.72),
+      0 0 10px rgba(255, 255, 255, 0.28);
+  }
+  88% {
+    top: 4%;
+    transform: translate3d(-4px, 0, 0) scale(1.26);
+    opacity: 0.78;
+    box-shadow:
+      inset 0 1px 4px rgba(255, 255, 255, 0.8),
+      0 0 14px rgba(255, 255, 255, 0.55);
+  }
+  94% {
+    top: 2.5%;
+    transform: translate3d(-4px, 0, 0) scale(1.88);
+    opacity: 0.42;
+    background-image: radial-gradient(
+      circle,
+      transparent 48%,
+      rgba(255, 255, 255, 0.55) 75%,
+      transparent 100%
+    );
+    box-shadow:
+      0 -12px 0 -4px rgba(255, 255, 255, 0.78),
+      11px -6px 0 -4px rgba(255, 255, 255, 0.72),
+      11px 7px 0 -4px rgba(255, 255, 255, 0.7),
+      0 12px 0 -4px rgba(255, 255, 255, 0.75),
+      -11px 7px 0 -4px rgba(255, 255, 255, 0.7),
+      -11px -6px 0 -4px rgba(255, 255, 255, 0.74),
+      0 0 16px rgba(255, 255, 255, 0.48);
+  }
+  98% {
+    top: 1.5%;
+    transform: translate3d(-4px, 0, 0) scale(2.25);
+    opacity: 0;
+    box-shadow:
+      0 -18px 0 -5px rgba(255, 255, 255, 0),
+      16px -9px 0 -5px rgba(255, 255, 255, 0),
+      16px 10px 0 -5px rgba(255, 255, 255, 0),
+      0 18px 0 -5px rgba(255, 255, 255, 0),
+      -16px 10px 0 -5px rgba(255, 255, 255, 0),
+      -16px -9px 0 -5px rgba(255, 255, 255, 0);
+  }
+  100% {
+    top: 103%;
+    transform: translate3d(0, 0, 0) scale(0.6);
+    opacity: 0;
+  }
+}
+
+@keyframes centreBannerFlow {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+@keyframes centreBannerShimmer {
+  0% {
+    transform: translateX(-140%) skewX(-22deg);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 0.6;
+  }
+  80% {
+    opacity: 0.2;
+  }
+  100% {
+    transform: translateX(240%) skewX(-22deg);
+    opacity: 0;
+  }
+}
+
+@keyframes centreSparkleTwinkle {
+  0%,
+  100% {
+    transform: scale(0.75);
+    opacity: 0.25;
+  }
+  50% {
+    transform: scale(1.25);
+    opacity: 0.85;
+  }
+}
+
+@keyframes waterLogoFloat {
+  0%,
+  100% {
+    transform: translateY(0) scale(1);
+  }
+  50% {
+    transform: translateY(-2px) scale(1.02);
+  }
+}
+
+@keyframes waterAmbientBreath {
+  0%,
+  100% {
+    transform: scale(0.98);
+    opacity: 0.45;
+  }
+  50% {
+    transform: scale(1.2);
+    opacity: 0.82;
+  }
+}
+
+@keyframes waterRippleWave {
+  0% {
+    transform: scale(0.85);
+    opacity: 0.92;
+  }
+  45% {
+    opacity: 0.55;
+  }
+  100% {
+    transform: scale(3.55);
+    opacity: 0;
+  }
+}
+
+@keyframes waterDropletBounce {
+  0% {
+    transform: scale(1);
+  }
+  25% {
+    transform: scale(0.9);
+  }
+  55% {
+    transform: scale(1.08);
+  }
+  80% {
+    transform: scale(0.97);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes successToastPop {
+  0% {
+    transform: translateY(16px) scale(0.82);
+    opacity: 0;
+  }
+  16% {
+    transform: translateY(0) scale(1.04);
+    opacity: 1;
+  }
+  26% {
+    transform: translateY(0) scale(1);
+    opacity: 1;
+  }
+  84% {
+    transform: translateY(0) scale(1);
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(-10px) scale(0.95);
+    opacity: 0;
+  }
+}
+
+@keyframes successCheckDraw {
+  0% {
+    stroke-dashoffset: 48;
+  }
+  100% {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes successRingBurst {
+  0% {
+    transform: scale(0.75);
+    opacity: 0.95;
+  }
+  100% {
+    transform: scale(2.05);
+    opacity: 0;
+  }
+}
+
+@keyframes successSparkFly {
+  0% {
+    transform: translate(-50%, -50%) rotate(var(--spark-angle, 0deg)) translateY(0) scale(0.4);
+    opacity: 1;
+  }
+  100% {
+    transform: translate(-50%, -50%) rotate(var(--spark-angle, 0deg)) translateY(-42px) scale(1);
+    opacity: 0;
+  }
+}
+
+.live-banner-shell {
+  position: relative;
+  overflow: hidden;
+  transition: background 0.5s ease;
+}
+
+.live-banner-animated {
+  background-size: 280% 280% !important;
+  animation: liveBannerAurora 8.5s ease-in-out infinite;
+}
+
+.centre-banner-animated {
+  background-size: 240% 240% !important;
+  animation: centreBannerFlow 9.5s ease-in-out infinite;
+}
+
+.centre-banner-shimmer {
+  position: absolute;
+  inset: 0;
+  width: 45%;
+  pointer-events: none;
+  z-index: 1;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.08) 35%,
+    rgba(255, 255, 255, 0.24) 50%,
+    rgba(255, 255, 255, 0.08) 65%,
+    transparent 100%
+  );
+  animation: centreBannerShimmer 5.6s ease-in-out infinite;
+}
+
+.centre-banner-sparkle {
+  position: absolute;
+  border-radius: 9999px;
+  pointer-events: none;
+  z-index: 1;
+  animation: centreSparkleTwinkle 3.2s ease-in-out infinite;
+}
+
+.live-aurora-orb-1 {
+  animation: liveOrbDriftA 7.5s ease-in-out infinite;
+}
+
+.live-aurora-orb-2 {
+  animation: liveOrbDriftB 9s ease-in-out infinite;
+}
+
+.live-banner-bg-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.live-banner-edge-glow {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 55%;
+  height: 2.5px;
+  border-radius: 9999px;
+  pointer-events: none;
+  z-index: 2;
+  animation: liveEdgeSweep 4.2s ease-in-out infinite;
+}
+
+.live-banner-mote {
+  position: absolute;
+  border-radius: 9999px;
+  pointer-events: none;
+  z-index: 1;
+  background-image: radial-gradient(
+    circle at 30% 28%,
+    rgba(255, 255, 255, 0.9) 0%,
+    rgba(255, 255, 255, 0.32) 44%,
+    rgba(255, 255, 255, 0.08) 100%
+  );
+  border: 1.5px solid rgba(255, 255, 255, 0.56);
+  box-shadow:
+    inset 0 1px 4px rgba(255, 255, 255, 0.72),
+    0 0 10px rgba(255, 255, 255, 0.24);
+  animation: liveMoteRise 5.8s ease-in infinite;
+}
+
+.brand-title-ornate {
+  font-family: 'Noto Serif Bengali', 'Hind Siliguri', serif;
+  font-weight: 700;
+  letter-spacing: 0.015em;
+  line-height: 1.25;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 2px 6px rgba(2, 24, 32, 0.85));
+}
+
+.brand-title-user {
+  background-image: linear-gradient(180deg, #fffbeb 12%, #fde68a 58%, #f59e0b 100%);
+  filter: drop-shadow(0 2px 6px rgba(2, 24, 32, 0.92));
+}
+
+.brand-title-admin {
+  background-image: linear-gradient(180deg, #ffffff 18%, #fef3c7 68%, #fde047 100%);
+  filter: drop-shadow(0 2px 6px rgba(69, 26, 3, 0.92));
+}
+
+.water-logo-btn {
+  overflow: visible;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.water-logo-ambient {
+  position: absolute;
+  inset: -4px;
+  border-radius: 9999px;
+  pointer-events: none;
+  animation: waterAmbientBreath 3.4s ease-in-out infinite;
+}
+
+.water-logo-ambient-aqua {
+  background: radial-gradient(circle, rgba(103, 232, 249, 0.55) 0%, rgba(16, 185, 129, 0.12) 65%, transparent 100%);
+  box-shadow: 0 0 12px rgba(56, 189, 248, 0.4);
+}
+
+.water-logo-ambient-gold {
+  background: radial-gradient(circle, rgba(253, 224, 71, 0.6) 0%, rgba(245, 158, 11, 0.14) 65%, transparent 100%);
+  box-shadow: 0 0 12px rgba(251, 191, 36, 0.42);
+}
+
+.water-logo-float {
+  animation: waterLogoFloat 3.6s ease-in-out infinite;
+}
+
+.water-droplet-bounce {
+  animation: waterDropletBounce 0.62s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.water-ripple-wave {
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  pointer-events: none;
+  z-index: 20;
+}
+
+.water-ripple-aqua {
+  border: 2px solid rgba(165, 243, 252, 0.92);
+  background: radial-gradient(circle, rgba(165, 243, 252, 0.04) 48%, rgba(103, 232, 249, 0.28) 92%, transparent 100%);
+  box-shadow:
+    0 0 10px rgba(103, 232, 249, 0.6),
+    inset 0 0 6px rgba(255, 255, 255, 0.45);
+}
+
+.water-ripple-gold {
+  border: 2px solid rgba(254, 240, 138, 0.92);
+  background: radial-gradient(circle, rgba(254, 240, 138, 0.04) 48%, rgba(251, 191, 36, 0.28) 92%, transparent 100%);
+  box-shadow:
+    0 0 10px rgba(253, 224, 71, 0.6),
+    inset 0 0 6px rgba(255, 255, 255, 0.45);
+}
+
+.water-ripple-wave-1 {
+  animation: waterRippleWave 1.05s cubic-bezier(0.16, 0.85, 0.32, 1) forwards;
+}
+
+.water-ripple-wave-2 {
+  animation: waterRippleWave 1.05s cubic-bezier(0.16, 0.85, 0.32, 1) 0.18s forwards;
+  opacity: 0;
+}
+
+.water-ripple-wave-3 {
+  animation: waterRippleWave 1.05s cubic-bezier(0.16, 0.85, 0.32, 1) 0.36s forwards;
+  opacity: 0;
+}
+
+.success-toast-pop {
+  animation: successToastPop 2.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.success-check-path {
+  stroke-dasharray: 48;
+  stroke-dashoffset: 48;
+  animation: successCheckDraw 0.42s cubic-bezier(0.22, 1, 0.36, 1) 0.12s forwards;
+}
+
+.success-ring-burst {
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  border: 2.5px solid rgba(110, 231, 183, 0.85);
+  box-shadow: 0 0 14px rgba(52, 211, 153, 0.65);
+  animation: successRingBurst 0.85s cubic-bezier(0.16, 1, 0.3, 1) 0.1s forwards;
+}
+
+.success-spark {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background: #fde047;
+  box-shadow: 0 0 8px rgba(253, 224, 71, 0.9);
+  animation: successSparkFly 0.78s cubic-bezier(0.16, 1, 0.3, 1) 0.12s forwards;
+}
+
+.success-spark-1 { --spark-angle: 0deg; background: #6ee7b7; }
+.success-spark-2 { --spark-angle: 60deg; background: #fde047; }
+.success-spark-3 { --spark-angle: 120deg; background: #38bdf8; }
+.success-spark-4 { --spark-angle: 180deg; background: #6ee7b7; }
+.success-spark-5 { --spark-angle: 240deg; background: #fde047; }
+.success-spark-6 { --spark-angle: 300deg; background: #38bdf8; }
+
+@media (prefers-reduced-motion: reduce) {
+  .live-banner-animated,
+  .centre-banner-animated,
+  .centre-banner-shimmer,
+  .centre-banner-sparkle,
+  .live-aurora-orb-1,
+  .live-aurora-orb-2,
+  .live-banner-edge-glow,
+  .live-banner-mote,
+  .water-logo-ambient,
+  .water-logo-float,
+  .water-droplet-bounce,
+  .water-ripple-wave,
+  .success-toast-pop,
+  .success-check-path,
+  .success-ring-burst,
+  .success-spark {
+    animation: none !important;
+  }
+}
+
+.theme-user .user-banner {
+  background: linear-gradient(125deg, #064e3b 0%, #0d9488 32%, #0284c7 66%, #1d4ed8 100%);
+  border-bottom: 1px solid rgba(110, 231, 183, 0.45);
+  color: #ffffff;
+}
+
+.theme-user .user-hero-card {
+  background: linear-gradient(125deg, #065f46 0%, #0d9488 35%, #0284c7 70%, #1d4ed8 100%);
+  border: 1px solid rgba(103, 232, 249, 0.45);
+  box-shadow: 0 10px 26px -6px rgba(6, 78, 59, 0.55);
+  color: #ffffff;
+}
+
+.theme-user.light .user-hero-card {
+  background: linear-gradient(125deg, #059669 0%, #0d9488 36%, #0284c7 70%, #2563eb 100%);
+  border: 1px solid rgba(167, 243, 208, 0.65);
+  box-shadow: 0 10px 24px -6px rgba(13, 148, 136, 0.35);
+  color: #ffffff;
+}
+
+.theme-user .glass-card {
+  background: linear-gradient(145deg, rgba(6, 78, 59, 0.76) 0%, rgba(15, 118, 110, 0.68) 54%, rgba(30, 64, 175, 0.58) 100%);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(52, 211, 153, 0.42);
+  box-shadow: 0 8px 20px -4px rgba(2, 16, 24, 0.48), inset 0 1px 0 rgba(167, 243, 208, 0.22);
+  color: #ecfdf5;
 }
 
-.light .glass-card {
-  background: #ffffff !important;
-  color: #0f172a !important;
-  border: 1px solid rgba(0, 0, 0, 0.08);
-  box-shadow: 0 4px 20px -2px rgba(0, 0, 0, 0.05);
+/* Keep interactive card-buttons luminous in Dark Mode so buttons never turn black */
+.theme-user.dark button.glass-card {
+  background: linear-gradient(145deg, rgba(4, 120, 87, 0.82) 0%, rgba(13, 148, 136, 0.76) 54%, rgba(29, 78, 216, 0.66) 100%);
+  border: 1px solid rgba(103, 232, 249, 0.46);
+  box-shadow: 0 8px 18px -4px rgba(2, 18, 28, 0.46), inset 0 1px 0 rgba(167, 243, 208, 0.28);
+  color: #ffffff;
 }
 
-.glass-banner {
-  background: linear-gradient(135deg, #064e3b 0%, #022c22 100%) !important;
-  color: #ffffff !important;
+.theme-user.dark button.glass-card:hover {
+  background: linear-gradient(145deg, rgba(5, 150, 105, 0.9) 0%, rgba(20, 184, 166, 0.84) 54%, rgba(37, 99, 235, 0.74) 100%);
+  border-color: rgba(167, 243, 208, 0.78);
 }
 
-.branch-card-bg {
-  background: linear-gradient(135deg, rgba(6, 78, 59, 0.9) 0%, rgba(15, 23, 42, 0.95) 100%) !important;
-  border: 1px solid rgba(16, 185, 129, 0.3);
-  color: #ffffff !important;
+.theme-user.light .glass-card {
+  background: linear-gradient(145deg, #d1fae5 0%, #ccfbf1 54%, #dbeafe 100%);
+  border: 1px solid rgba(13, 148, 136, 0.36);
+  box-shadow: 0 4px 16px -2px rgba(6, 95, 70, 0.14);
+  color: #042f2e;
+}
+
+.theme-user.light button.glass-card {
+  background: linear-gradient(145deg, #a7f3d0 0%, #6ee7b7 48%, #7dd3fc 100%);
+  border: 1.5px solid rgba(13, 148, 136, 0.52);
+  box-shadow: 0 6px 16px -3px rgba(6, 95, 70, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+  color: #042f2e;
+}
+
+.theme-user.light button.glass-card:hover {
+  background: linear-gradient(145deg, #6ee7b7 0%, #2dd4bf 52%, #38bdf8 100%);
+  border-color: rgba(2, 132, 199, 0.72);
+}
+
+/* =========================================================
+   ADMIN PANEL THEME (Royal Golden Color Theme)
+   ========================================================= */
+.theme-admin.dark {
+  background-color: #241704;
+  background-image:
+    radial-gradient(circle at 20% 0%, rgba(251, 191, 36, 0.26), transparent 48%),
+    radial-gradient(circle at 85% 18%, rgba(234, 179, 8, 0.18), transparent 44%),
+    radial-gradient(circle at 50% 90%, rgba(180, 83, 9, 0.22), transparent 50%);
+}
+
+.theme-admin.light {
+  background-color: #fefce8;
+  background-image:
+    radial-gradient(circle at 20% 0%, rgba(245, 158, 11, 0.2), transparent 48%),
+    radial-gradient(circle at 85% 20%, rgba(234, 179, 8, 0.15), transparent 45%);
+}
+
+.theme-admin .admin-banner {
+  background: linear-gradient(125deg, #78350f 0%, #b45309 35%, #d97706 68%, #ca8a04 100%);
+  border-bottom: 1px solid rgba(254, 240, 138, 0.55);
+  color: #fffbeb;
+}
+
+.theme-admin .admin-hero-card {
+  background: linear-gradient(125deg, #78350f 0%, #b45309 38%, #d97706 72%, #ca8a04 100%);
+  border: 1px solid rgba(254, 240, 138, 0.55);
+  box-shadow: 0 10px 26px -6px rgba(120, 53, 15, 0.6);
+  color: #ffffff;
+}
+
+.theme-admin.light .admin-hero-card {
+  background: linear-gradient(125deg, #92400e 0%, #b45309 38%, #d97706 72%, #eab308 100%);
+  border: 1px solid rgba(146, 64, 14, 0.35);
+  box-shadow: 0 10px 24px -6px rgba(180, 83, 9, 0.35);
+  color: #ffffff;
+}
+
+.theme-admin .admin-surface {
+  background: linear-gradient(145deg, rgba(120, 53, 15, 0.82) 0%, rgba(146, 64, 14, 0.72) 100%);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(251, 191, 36, 0.45);
+  box-shadow: 0 8px 20px -4px rgba(18, 10, 0, 0.48), inset 0 1px 0 rgba(254, 240, 138, 0.22);
+  color: #fefce8;
+}
+
+/* Keep Admin dark mode buttons distinctly golden-bronze, never black */
+.theme-admin.dark button.admin-surface {
+  background: linear-gradient(145deg, rgba(161, 98, 7, 0.86) 0%, rgba(180, 83, 9, 0.8) 100%);
+  border: 1px solid rgba(253, 224, 71, 0.55);
+  box-shadow: 0 8px 18px -4px rgba(20, 11, 0, 0.45), inset 0 1px 0 rgba(254, 240, 138, 0.3);
+  color: #fef9c3;
+}
+
+.theme-admin.dark button.admin-surface:hover {
+  background: linear-gradient(145deg, rgba(202, 138, 4, 0.92) 0%, rgba(217, 119, 6, 0.88) 100%);
+  border-color: rgba(254, 249, 195, 0.8);
+}
+
+.theme-admin.light .admin-surface {
+  background: linear-gradient(145deg, #fef3c7 0%, #fde68a 100%);
+  border: 1px solid rgba(217, 119, 6, 0.38);
+  box-shadow: 0 4px 18px -3px rgba(180, 83, 9, 0.16);
+  color: #451a03;
+}
+
+.theme-admin.light button.admin-surface {
+  background: linear-gradient(145deg, #fde68a 0%, #fcd34d 55%, #fbbf24 100%);
+  border: 1.5px solid rgba(180, 83, 9, 0.52);
+  box-shadow: 0 6px 16px -3px rgba(180, 83, 9, 0.24), inset 0 1px 0 rgba(255, 251, 235, 0.5);
+  color: #451a03;
+}
+
+.theme-admin.light button.admin-surface:hover {
+  background: linear-gradient(145deg, #fcd34d 0%, #f59e0b 100%);
+  border-color: rgba(146, 64, 14, 0.75);
 }
 
 /* Scrollbar styles */
@@ -41,12 +729,89 @@
   height: 5px;
 }
 ::-webkit-scrollbar-track {
-  background: rgba(0, 0, 0, 0.1);
+  background: rgba(0, 0, 0, 0.08);
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(16, 185, 129, 0.4);
+  background: rgba(16, 185, 129, 0.52);
   border-radius: 10px;
 }
-::-webkit-scrollbar-thumb:hover {
-  background: rgba(16, 185, 129, 0.7);
+.theme-admin ::-webkit-scrollbar-thumb {
+  background: rgba(245, 158, 11, 0.55);
 }
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(14, 116, 144, 0.8);
+}
+
+/* =========================================================
+   A4 REPORT PRINT ENGINE (#maktab-print-root)
+   ========================================================= */
+@media screen {
+  #maktab-print-root {
+    display: none !important;
+  }
+}
+
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 3mm 4mm 3mm 4mm;
+  }
+
+  html,
+  body {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    width: 100% !important;
+    height: auto !important;
+    overflow: visible !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  body > *:not(#maktab-print-root) {
+    display: none !important;
+  }
+
+  #maktab-print-root {
+    display: block !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
+  }
+
+  #maktab-print-root .a4-sheet-page {
+    width: 100% !important;
+    height: auto !important;
+    min-height: 270mm !important;
+    max-height: none !important;
+    padding: 2px 4px !important;
+    margin: 0 !important;
+    box-sizing: border-box !important;
+    display: flex !important;
+    flex-direction: column !important;
+    break-inside: avoid;
+    page-break-inside: avoid;
+    break-after: page;
+    page-break-after: always;
+  }
+
+  #maktab-print-root .a4-sheet-page:last-child {
+    break-after: auto !important;
+    page-break-after: auto !important;
+  }
+
+  #maktab-print-root .fee-receipt-print-sheet {
+    width: 8.5in !important;
+    height: 3.5in !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    box-sizing: border-box !important;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+}
+

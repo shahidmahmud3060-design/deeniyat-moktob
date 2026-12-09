@@ -1,7 +1,17 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Branch, Student, FeePayment, TeacherWithdrawal } from '../types';
-import { toBnNum, toBnCurrency, DIRECTOR_NAME, DIRECTOR_PHONE } from '../utils/storage';
-import { translations, Language } from '../utils/translations';
+import {
+  BENGALI_MONTHS,
+  DIRECTOR_NAME,
+  DIRECTOR_PHONE,
+  parseYearMonthFromDate,
+  toAsciiDigits,
+  toBnCurrency,
+  toBnNum,
+  toTelHref,
+} from '../utils/storage';
+import { Language, translations } from '../utils/translations';
+import { PhoneActionTrigger } from './PhoneActionTrigger';
 
 interface TeacherListModalProps {
   isOpen: boolean;
@@ -9,10 +19,60 @@ interface TeacherListModalProps {
   branches: Branch[];
   students: Student[];
   feePayments: FeePayment[];
-  withdrawals: TeacherWithdrawal[];
-  onSaveWithdrawal: (withdrawal: TeacherWithdrawal) => void;
-  onDeleteWithdrawal: (id: string) => void;
+  withdrawals?: TeacherWithdrawal[];
+  onSaveWithdrawal?: (withdrawal: TeacherWithdrawal) => void;
+  onDeleteWithdrawal?: (id: string) => void;
+  defaultBranchId?: string;
+  isAdmin?: boolean;
   language?: Language;
+}
+
+interface MonthlyTeacher50Row {
+  key: string; // YYYY-MM
+  year: number;
+  month: number;
+  monthLabel: string;
+  count: number;
+  teacher50: number;
+}
+
+const EN_MONTHS = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
+
+function extractFeeMonthYear(fee: FeePayment): { year: number; month: number } | null {
+  if (fee.monthYear) {
+    const norm = toAsciiDigits(String(fee.monthYear)).trim();
+    const m = /^(\d{1,2})[-:/](\d{4})$/.exec(norm);
+    if (m) {
+      const month = parseInt(m[1], 10);
+      const year = parseInt(m[2], 10);
+      if (month >= 1 && month <= 12 && year >= 2000 && year <= 2100) {
+        return { year, month };
+      }
+    }
+  }
+
+  if (fee.month && fee.year !== undefined) {
+    const mIdx = BENGALI_MONTHS.findIndex((bm) => bm === String(fee.month).trim());
+    const yr = parseInt(toAsciiDigits(String(fee.year)).trim(), 10);
+    if (mIdx >= 0 && yr >= 2000 && yr <= 2100) {
+      return { year: yr, month: mIdx + 1 };
+    }
+  }
+
+  return parseYearMonthFromDate(fee.date);
 }
 
 export const TeacherListModal: React.FC<TeacherListModalProps> = ({
@@ -21,100 +81,203 @@ export const TeacherListModal: React.FC<TeacherListModalProps> = ({
   branches,
   students,
   feePayments,
-  withdrawals,
-  onSaveWithdrawal,
-  onDeleteWithdrawal,
+  defaultBranchId,
+  isAdmin = false,
   language = 'bn',
 }) => {
   const isBn = language === 'bn';
   const t = translations[language];
 
-  // Selected Teacher for withdrawal management
-  const [selectedTeacherName, setSelectedTeacherName] = useState<string>('');
-  const [withdrawAmount, setWithdrawAmount] = useState<string>('');
-  const [withdrawDate, setWithdrawDate] = useState(() => new Date().toISOString().split('T')[0]);
-  const [withdrawNote, setWithdrawNote] = useState<string>('');
-  const [successMsg, setSuccessMsg] = useState<string>('');
-  const [errorMsg, setErrorMsg] = useState<string>('');
+  const safeBranches = Array.isArray(branches) ? branches : [];
+
+  const [selectedBranchFilter, setSelectedBranchFilter] = useState<string>('all');
+  const [selectedLedgerBranchId, setSelectedLedgerBranchId] = useState<string>('');
+  const [selectedMonthKey, setSelectedMonthKey] = useState<string>('all');
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setSelectedMonthKey('all');
+    if (safeBranches.length === 0) {
+      setSelectedBranchFilter('none');
+      setSelectedLedgerBranchId('');
+      return;
+    }
+    if (defaultBranchId && defaultBranchId !== 'none' && defaultBranchId !== 'all') {
+      const exists = safeBranches.some((b) => b.id === defaultBranchId);
+      if (exists) {
+        setSelectedBranchFilter(defaultBranchId);
+        setSelectedLedgerBranchId(defaultBranchId);
+        return;
+      }
+    }
+    if (safeBranches.length === 1) {
+      setSelectedBranchFilter(safeBranches[0].id);
+      setSelectedLedgerBranchId(safeBranches[0].id);
+    } else {
+      setSelectedBranchFilter('all');
+      setSelectedLedgerBranchId((prev) =>
+        prev === 'all' || safeBranches.some((b) => b.id === prev) ? prev : safeBranches[0].id
+      );
+    }
+  }, [isOpen, defaultBranchId, safeBranches]);
+
+  const safeFeePayments = useMemo(
+    () => (Array.isArray(feePayments) ? feePayments : []),
+    [feePayments]
+  );
+
+  const visibleBranches =
+    selectedBranchFilter === 'all' || selectedBranchFilter === 'none'
+      ? safeBranches
+      : safeBranches.filter((b) => b.id === selectedBranchFilter);
+
+  const teachersList = useMemo(
+    () =>
+      safeBranches
+        .map((b) => ({
+          name: b.teacherName || (isBn ? 'নামহীন শিক্ষক' : 'Unnamed Teacher'),
+          phone: b.teacherPhone,
+          branchId: b.id,
+          branchName: b.name,
+          timeSlot: b.timeSlot,
+        }))
+        .filter((item) => Boolean(item.name)),
+    [safeBranches, isBn]
+  );
+
+  const targetBranchId =
+    selectedBranchFilter !== 'all' && selectedBranchFilter !== 'none'
+      ? selectedBranchFilter
+      : selectedLedgerBranchId || (teachersList[0]?.branchId ?? 'all');
+
+  const isCombinedAllCentres = targetBranchId === 'all';
+  const activeTeacher = !isCombinedAllCentres
+    ? teachersList.find((item) => item.branchId === targetBranchId) || teachersList[0]
+    : undefined;
+
+  const scopedFees = useMemo(() => {
+    if (isCombinedAllCentres) {
+      const allowedIds = new Set(safeBranches.map((b) => b.id));
+      return safeFeePayments.filter((f) => allowedIds.has(f.branchId));
+    }
+    if (!activeTeacher) return [];
+    return safeFeePayments.filter((f) => f.branchId === activeTeacher.branchId);
+  }, [isCombinedAllCentres, safeBranches, safeFeePayments, activeTeacher]);
+
+  // All selectable months from fee payments + current month
+  const allMonthOptions = useMemo(() => {
+    const map = new Map<string, { key: string; monthLabel: string }>();
+    const now = new Date();
+    const curY = now.getFullYear();
+    const curM = now.getMonth() + 1;
+    const curKey = `${curY}-${String(curM).padStart(2, '0')}`;
+    const curName = isBn ? BENGALI_MONTHS[curM - 1] : EN_MONTHS[curM - 1];
+    map.set(curKey, { key: curKey, monthLabel: `${curName} ${toBnNum(curY, isBn)}` });
+
+    safeFeePayments.forEach((fee) => {
+      const ym = extractFeeMonthYear(fee);
+      if (!ym) return;
+      const key = `${ym.year}-${String(ym.month).padStart(2, '0')}`;
+      if (!map.has(key)) {
+        const mName = isBn ? BENGALI_MONTHS[ym.month - 1] : EN_MONTHS[ym.month - 1];
+        map.set(key, { key, monthLabel: `${mName} ${toBnNum(ym.year, isBn)}` });
+      }
+    });
+
+    return Array.from(map.values()).sort((a, b) => b.key.localeCompare(a.key));
+  }, [safeFeePayments, isBn]);
+
+  const monthlyBreakdown = useMemo<MonthlyTeacher50Row[]>(() => {
+    const map = new Map<string, MonthlyTeacher50Row>();
+
+    scopedFees.forEach((fee) => {
+      const amt50 = (Number(fee.amount) || 0) * 0.5;
+      const ym = extractFeeMonthYear(fee);
+      const key = ym ? `${ym.year}-${String(ym.month).padStart(2, '0')}` : 'unknown';
+      const existing = map.get(key);
+
+      if (existing) {
+        existing.count += 1;
+        existing.teacher50 += amt50;
+      } else {
+        const monthName = ym
+          ? isBn
+            ? BENGALI_MONTHS[ym.month - 1]
+            : EN_MONTHS[ym.month - 1]
+          : isBn
+          ? 'অনির্ধারিত মাস'
+          : 'Other';
+        const monthLabel = ym
+          ? `${monthName} ${toBnNum(ym.year, isBn)}`
+          : monthName;
+        map.set(key, {
+          key,
+          year: ym?.year ?? 0,
+          month: ym?.month ?? 0,
+          monthLabel,
+          count: 1,
+          teacher50: amt50,
+        });
+      }
+    });
+
+    return Array.from(map.values()).sort((a, b) => {
+      if (a.key === 'unknown') return 1;
+      if (b.key === 'unknown') return -1;
+      return b.key.localeCompare(a.key);
+    });
+  }, [scopedFees, isBn]);
+
+  const displayedMonths = useMemo(() => {
+    if (selectedMonthKey === 'all') return monthlyBreakdown;
+    const found = monthlyBreakdown.filter((m) => m.key === selectedMonthKey);
+    if (found.length > 0) return found;
+    const opt = allMonthOptions.find((o) => o.key === selectedMonthKey);
+    if (opt) {
+      return [
+        {
+          key: opt.key,
+          year: parseInt(opt.key.split('-')[0], 10) || 0,
+          month: parseInt(opt.key.split('-')[1], 10) || 0,
+          monthLabel: opt.monthLabel,
+          count: 0,
+          teacher50: 0,
+        },
+      ];
+    }
+    return [];
+  }, [monthlyBreakdown, selectedMonthKey, allMonthOptions]);
+
+  const summaryTotals = useMemo(() => {
+    const teacher50 = displayedMonths.reduce((sum, m) => sum + m.teacher50, 0);
+    const count = displayedMonths.reduce((sum, m) => sum + m.count, 0);
+    return { teacher50, count };
+  }, [displayedMonths]);
 
   if (!isOpen) return null;
 
-  // Safe array references
-  const safeBranches = Array.isArray(branches) ? branches : [];
-  const safeFeePayments = Array.isArray(feePayments) ? feePayments : [];
-  const safeWithdrawals = Array.isArray(withdrawals) ? withdrawals : [];
-
-  // Distinct list of teachers
-  const teachersList = safeBranches
-    .map((b) => ({
-      name: b.teacherName || (isBn ? 'নামহীন শিক্ষক' : 'Unnamed Teacher'),
-      phone: b.teacherPhone,
-      branchId: b.id,
-      branchName: b.name,
-      timeSlot: b.timeSlot,
-    }))
-    .filter((t) => Boolean(t.name));
-
-  // Default selection if none
-  const activeTeacher = teachersList.find((t) => t.name === selectedTeacherName) || teachersList[0];
-
-  // Calculations for activeTeacher
-  let teacherEarned50 = 0;
-  let teacherWithdrawn = 0;
-  let remainingBalance = 0;
-
-  if (activeTeacher) {
-    // Total fees collected in activeTeacher's branch
-    const teacherFees = safeFeePayments
-      .filter((f) => f.branchId === activeTeacher.branchId)
-      .reduce((sum, f) => sum + f.amount, 0);
-
-    // Requirement 14: ফিফটি পার্সেন্ট শিক্ষকের একাউন্টে চলে যাবে
-    teacherEarned50 = teacherFees * 0.5;
-
-    // Total Withdrawn by this teacher
-    teacherWithdrawn = safeWithdrawals
-      .filter((w) => w.teacherName === activeTeacher.name)
-      .reduce((sum, w) => sum + w.amount, 0);
-
-    remainingBalance = teacherEarned50 - teacherWithdrawn;
-  }
-
-  const handleWithdrawSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!activeTeacher) return;
-
-    const amt = parseFloat(withdrawAmount);
-    if (!amt || amt <= 0) {
-      setErrorMsg(isBn ? 'সঠিক উত্তোলনের পরিমাণ লিখুন' : 'Enter valid withdrawal amount');
-      return;
+  const handleCentreFilterChange = (nextVal: string) => {
+    setSelectedBranchFilter(nextVal);
+    if (nextVal !== 'all' && nextVal !== 'none') {
+      setSelectedLedgerBranchId(nextVal);
     }
-    setErrorMsg('');
-
-    const newWithdrawal: TeacherWithdrawal = {
-      id: `wth_${Date.now()}`,
-      teacherName: activeTeacher.name,
-      branchId: activeTeacher.branchId,
-      date: withdrawDate,
-      amount: amt,
-      note: withdrawNote.trim(),
-      createdAt: new Date().toISOString(),
-    };
-
-    onSaveWithdrawal(newWithdrawal);
-    setWithdrawAmount('');
-    setWithdrawNote('');
-    setSuccessMsg(
-      isBn
-        ? `${toBnCurrency(amt, isBn)} সফলভাবে উত্তোলন সম্পন্ন হয়েছে!`
-        : `Withdrawal of ${toBnCurrency(amt, isBn)} confirmed!`
-    );
-    setTimeout(() => setSuccessMsg(''), 3000);
   };
 
-  const activeTeacherWithdrawals = activeTeacher
-    ? withdrawals.filter((w) => w.teacherName === activeTeacher.name)
-    : [];
+  const handleLedgerSelectChange = (nextBranchId: string) => {
+    setSelectedLedgerBranchId(nextBranchId);
+    if (selectedBranchFilter !== 'all' && nextBranchId !== 'all') {
+      setSelectedBranchFilter(nextBranchId);
+    }
+  };
+
+  const selectedMonthTitle =
+    selectedMonthKey === 'all'
+      ? isBn
+        ? 'সকল মাসের মোট (শিক্ষকের ৫০%)'
+        : 'All Months Total (Teacher 50%)'
+      : `${allMonthOptions.find((o) => o.key === selectedMonthKey)?.monthLabel || ''} — ${
+          isBn ? 'শিক্ষকের ৫০%' : 'Teacher 50%'
+        }`;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-black/70 backdrop-blur-sm">
@@ -126,13 +289,16 @@ export const TeacherListModal: React.FC<TeacherListModalProps> = ({
               <i className="fa-solid fa-chalkboard-user text-sm"></i>
             </div>
             <div>
-              <h3 className="font-bold text-sm text-white">{isBn ? 'শিক্ষক তালিকা ও ৫০% একাউন্ট' : 'Teachers & 50% Account'}</h3>
+              <h3 className="font-bold text-sm text-white">
+                {isBn ? 'শিক্ষক তালিকা ও ৫০% বেতন' : 'Teacher List & 50% Salary'}
+              </h3>
               <p className="text-[10px] text-emerald-300">{t.appTitle}</p>
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-gray-300 hover:text-white transition"
+            className="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-gray-300 hover:text-white transition cursor-pointer"
           >
             <i className="fa-solid fa-xmark text-sm"></i>
           </button>
@@ -140,142 +306,213 @@ export const TeacherListModal: React.FC<TeacherListModalProps> = ({
 
         {/* Content */}
         <div className="p-4 space-y-4">
-          {/* Director Card */}
-          <div className="bg-gradient-to-r from-emerald-900/90 to-teal-950/90 border border-amber-400/50 rounded-2xl p-3.5 shadow-lg">
-            <div className="flex items-start justify-between">
-              <div>
-                <span className="text-[10px] bg-amber-500 text-slate-950 px-2 py-0.5 rounded-full font-black uppercase">
-                  {isBn ? 'প্রধান পরিচালক' : 'Chief Director'}
-                </span>
-                <h4 className="text-sm font-black text-white mt-1.5">{DIRECTOR_NAME}</h4>
-                <p className="text-xs text-amber-300 font-semibold mt-0.5 flex items-center gap-1">
-                  <i className="fa-solid fa-phone text-[10px]"></i>
-                  <span>{isBn ? 'মোবাইল: ' : 'Mobile: '}{toBnNum(DIRECTOR_PHONE, isBn)}</span>
-                </p>
-              </div>
-              <div className="w-10 h-10 rounded-full bg-amber-500/20 border border-amber-400/40 flex items-center justify-center text-amber-300 text-lg">
-                <i className="fa-solid fa-user-tie"></i>
+          {/* Centre Switcher Bar */}
+          {safeBranches.length > 0 && (
+            <div className="bg-slate-950/90 border border-emerald-500/30 rounded-2xl p-3 space-y-1.5">
+              <label className="text-[11px] font-bold text-emerald-200 flex items-center gap-1.5">
+                <i className="fa-solid fa-mosque text-amber-400 text-[10px]"></i>
+                <span>{isBn ? 'কেন্দ্র নির্বাচন / পরিবর্তন করুন' : 'Select / Change Centre'}</span>
+              </label>
+              <div className="relative">
+                <select
+                  value={selectedBranchFilter}
+                  onChange={(e) => handleCentreFilterChange(e.target.value)}
+                  className="w-full bg-slate-900 border border-emerald-500/40 focus:border-emerald-400 rounded-xl px-3 py-2 text-xs text-white font-bold outline-none appearance-none pr-7 cursor-pointer"
+                >
+                  {(isAdmin || safeBranches.length > 1) && (
+                    <option value="all">
+                      {isBn
+                        ? `সকল কেন্দ্র (${toBnNum(safeBranches.length, isBn)}টি)`
+                        : `All Centres (${safeBranches.length})`}
+                    </option>
+                  )}
+                  {safeBranches.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.name} — {b.teacherName || (isBn ? 'শিক্ষক' : 'Teacher')}
+                    </option>
+                  ))}
+                </select>
+                <i className="fa-solid fa-chevron-down absolute right-2.5 top-1/2 -translate-y-1/2 text-emerald-400 text-[10px] pointer-events-none"></i>
               </div>
             </div>
-          </div>
+          )}
 
-          {/* Requirement 14 & 15: শিক্ষক তালিকার মধ্যে শিক্ষকের ৫০% একাউন্ট ও উত্তোলন (Withdrawal) ফরম */}
-          {teachersList.length > 0 && activeTeacher && (
+          {/* Director Card — Admin Only */}
+          {isAdmin && (
+            <div className="bg-gradient-to-r from-indigo-950/90 to-slate-900 border border-amber-400/50 rounded-2xl p-3 shadow-lg">
+              <div className="flex items-center justify-between">
+                <div>
+                  <span className="text-[9px] bg-amber-500 text-slate-950 px-2 py-0.5 rounded-full font-black uppercase">
+                    {isBn ? 'প্রধান পরিচালক' : 'Chief Director'}
+                  </span>
+                  <h4 className="text-xs font-extrabold text-white mt-1">{DIRECTOR_NAME}</h4>
+                  <PhoneActionTrigger
+                    phone={DIRECTOR_PHONE}
+                    contactName={DIRECTOR_NAME}
+                    roleLabel={isBn ? 'প্রধান পরিচালক' : 'Chief Director'}
+                    displayText={`${isBn ? 'মোবাইল: ' : 'Mobile: '}${toBnNum(DIRECTOR_PHONE, isBn)}`}
+                    language={language}
+                    iconClassName="text-[9px]"
+                    className="text-[11px] text-amber-300 hover:text-amber-200 font-semibold mt-0.5 underline decoration-amber-400/40"
+                    title={isBn ? 'কল অথবা হোয়াটসঅ্যাপ করুন' : 'Call or WhatsApp'}
+                  />
+                </div>
+                <div className="w-9 h-9 rounded-full bg-amber-500/20 border border-amber-400/40 flex items-center justify-center text-amber-300 text-base">
+                  <i className="fa-solid fa-user-tie"></i>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* শুধুমাত্র শিক্ষকের ৫০% বেতন (মাস সিলেক্ট ও মাসভিত্তিক হিসাব) */}
+          {teachersList.length > 0 && (
             <div className="bg-slate-800/90 border border-teal-500/30 rounded-2xl p-3.5 space-y-3">
               <div className="flex items-center justify-between border-b border-slate-700/60 pb-2">
                 <span className="text-xs font-bold text-amber-300 flex items-center gap-1.5">
                   <i className="fa-solid fa-hand-holding-dollar text-xs"></i>
-                  <span>{isBn ? 'শিক্ষকের ৫০% বেতন ও উত্তোলন খতিয়ান' : 'Teacher 50% Ledger & Withdrawal'}</span>
+                  <span>
+                    {isBn ? 'শিক্ষকের ৫০% বেতন হিসাব' : 'Teacher 50% Salary'}
+                  </span>
                 </span>
-                <span className="text-[10px] bg-teal-950 text-teal-300 px-2 py-0.5 rounded-full border border-teal-500/40 font-bold">
-                  {isBn ? '৫০% বরাদ্দ' : '50% Share'}
+                <span className="text-[10px] bg-emerald-950 text-emerald-300 px-2 py-0.5 rounded-full border border-emerald-500/40 font-bold">
+                  {isBn ? 'শুধুমাত্র ৫০%' : '50% Only'}
                 </span>
               </div>
 
-              {/* Teacher Selector */}
-              <div>
-                <label className="text-[11px] font-semibold text-emerald-200 block mb-1">
-                  {isBn ? 'শিক্ষক নির্বাচন করুন' : 'Select Teacher'}
-                </label>
-                <select
-                  value={activeTeacher.name}
-                  onChange={(e) => setSelectedTeacherName(e.target.value)}
-                  className="w-full bg-slate-900 border border-emerald-500/30 rounded-xl px-3 py-2 text-xs text-amber-300 font-bold outline-none"
-                >
-                  {teachersList.map((tc) => (
-                    <option key={`${tc.name}_${tc.branchId}`} value={tc.name}>
-                      {tc.name} ({tc.branchName})
+              {/* Teacher & Centre + Month Selector */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div>
+                  <label className="text-[10px] font-semibold text-emerald-200 block mb-1">
+                    {isBn ? 'শিক্ষক ও কেন্দ্র' : 'Teacher & Centre'}
+                  </label>
+                  <select
+                    value={targetBranchId}
+                    onChange={(e) => handleLedgerSelectChange(e.target.value)}
+                    className="w-full bg-slate-900 border border-emerald-500/30 rounded-xl px-2.5 py-2 text-xs text-amber-300 font-bold outline-none cursor-pointer"
+                  >
+                    {safeBranches.length > 1 && selectedBranchFilter === 'all' && (
+                      <option value="all">
+                        {isBn ? 'সকল কেন্দ্র (একত্রে)' : 'All Centres (Combined)'}
+                      </option>
+                    )}
+                    {teachersList.map((tc) => (
+                      <option key={tc.branchId} value={tc.branchId}>
+                        {tc.name} ({tc.branchName})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="text-[10px] font-semibold text-emerald-200 block mb-1">
+                    {isBn ? 'মাস সিলেক্ট করুন' : 'Select Month'}
+                  </label>
+                  <select
+                    value={selectedMonthKey}
+                    onChange={(e) => setSelectedMonthKey(e.target.value)}
+                    className="w-full bg-slate-900 border border-amber-400/40 rounded-xl px-2.5 py-2 text-xs text-white font-bold outline-none cursor-pointer"
+                  >
+                    <option value="all">
+                      {isBn
+                        ? `সকল মাস (${toBnNum(monthlyBreakdown.length, isBn)} মাস)`
+                        : `All Months (${monthlyBreakdown.length})`}
                     </option>
-                  ))}
-                </select>
+                    {allMonthOptions.map((m) => (
+                      <option key={m.key} value={m.key}>
+                        {m.monthLabel}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
 
-              {/* Requirement 15: ৫০% একাউন্ট স্ট্যাটাস কার্ড - ৫০% পাওনা, উত্তোলন, বাকি টাকা */}
-              <div className="grid grid-cols-3 gap-1.5 text-center bg-slate-950 p-2.5 rounded-xl border border-teal-500/20">
-                <div className="p-1">
-                  <span className="text-[9px] text-gray-400 block">{isBn ? 'মোট ৫০% পাওনা' : '50% Earned'}</span>
-                  <span className="text-xs font-bold text-emerald-300">{toBnCurrency(teacherEarned50, isBn)}</span>
+              {/* শুধুমাত্র শিক্ষকের ৫০% টাকার প্রধান কার্ড */}
+              <div className="bg-gradient-to-r from-emerald-950/90 via-teal-950/80 to-slate-950 border border-emerald-400/40 rounded-2xl p-3 flex items-center justify-between gap-2 shadow-inner">
+                <div>
+                  <span className="text-[10.5px] text-emerald-200 font-bold block">
+                    {selectedMonthTitle}
+                  </span>
+                  <span className="text-[10px] text-gray-300">
+                    {isBn
+                      ? `${toBnNum(summaryTotals.count, isBn)}টি বেতন আদায়`
+                      : `${summaryTotals.count} fee entries`}
+                  </span>
                 </div>
-                <div className="p-1 border-x border-slate-800">
-                  <span className="text-[9px] text-gray-400 block">{isBn ? 'মোট উত্তোলন' : 'Withdrawn'}</span>
-                  <span className="text-xs font-bold text-rose-300">{toBnCurrency(teacherWithdrawn, isBn)}</span>
-                </div>
-                <div className="p-1">
-                  <span className="text-[9px] text-amber-400 block font-bold">{isBn ? 'বাকি টাকা' : 'Remaining'}</span>
-                  <span className={`text-xs font-black ${remainingBalance < 0 ? 'text-rose-400' : 'text-amber-300'}`}>
-                    {toBnCurrency(remainingBalance, isBn)}
+                <div className="text-right">
+                  <span className="text-lg font-black text-amber-300">
+                    {toBnCurrency(summaryTotals.teacher50, isBn)}
                   </span>
                 </div>
               </div>
 
-              {/* Requirement 15: উত্তোলনের ফরম (তারিখ, এমাউন্ট, সাবমিট) */}
-              <form onSubmit={handleWithdrawSubmit} className="bg-slate-900/80 p-2.5 rounded-xl border border-slate-700/60 space-y-2">
-                <span className="text-[11px] font-bold text-white block">
-                  {isBn ? `টাকা উত্তোলন ফরম (${activeTeacher.name})` : `Withdrawal Form (${activeTeacher.name})`}
-                </span>
-
-                {errorMsg && (
-                  <div className="text-[10px] bg-rose-950 text-rose-200 px-2 py-1 rounded border border-rose-500/40">
-                    {errorMsg}
-                  </div>
-                )}
-                {successMsg && (
-                  <div className="text-[10px] bg-emerald-950 text-emerald-200 px-2 py-1 rounded border border-emerald-500/40">
-                    {successMsg}
-                  </div>
-                )}
-
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label className="text-[10px] text-gray-300 block mb-0.5">{isBn ? 'উত্তোলন তারিখ' : 'Date'}</label>
-                    <input
-                      type="date"
-                      value={withdrawDate}
-                      onChange={(e) => setWithdrawDate(e.target.value)}
-                      className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white outline-none"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-[10px] text-gray-300 block mb-0.5">{isBn ? 'উত্তোলন এমাউন্ট (৳)' : 'Amount (৳)'}</label>
-                    <input
-                      type="number"
-                      min="1"
-                      value={withdrawAmount}
-                      onChange={(e) => setWithdrawAmount(e.target.value)}
-                      placeholder="1000"
-                      className="w-full bg-slate-950 border border-amber-400/50 rounded-lg px-2 py-1 text-xs text-amber-300 font-bold outline-none"
-                    />
-                  </div>
+              {/* প্রতি মাসের আলাদা ৫০% তালিকা (সিলেক্ট বা সকল মাস) */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-bold text-emerald-200 flex items-center gap-1.5">
+                    <i className="fa-solid fa-calendar-days text-amber-400 text-[10px]"></i>
+                    <span>
+                      {isBn ? 'মাসভিত্তিক শিক্ষকের ৫০% টাকা' : 'Monthly Teacher 50%'}
+                    </span>
+                  </span>
+                  {selectedMonthKey !== 'all' && (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedMonthKey('all')}
+                      className="text-[10px] text-amber-300 hover:text-amber-200 font-bold underline cursor-pointer"
+                    >
+                      {isBn ? 'সব মাস দেখুন' : 'Show All'}
+                    </button>
+                  )}
                 </div>
 
-                <button
-                  type="submit"
-                  className="w-full bg-gradient-to-r from-amber-600 to-teal-600 hover:from-amber-500 hover:to-teal-500 text-white font-extrabold py-2 rounded-xl text-xs flex items-center justify-center gap-1 active:scale-95 transition shadow"
-                >
-                  <i className="fa-solid fa-arrow-up-from-bracket text-xs"></i>
-                  <span>{isBn ? 'উত্তোলন সাবমিট করুন' : 'Submit Withdrawal'}</span>
-                </button>
-              </form>
-
-              {/* Withdrawal history */}
-              {activeTeacherWithdrawals.length > 0 && (
-                <div className="space-y-1 max-h-32 overflow-y-auto pt-1">
-                  <span className="text-[10px] text-gray-400 font-bold block">{isBn ? 'সাম্প্রতিক উত্তোলন হিস্ট্রি:' : 'Withdrawal History:'}</span>
-                  {activeTeacherWithdrawals.slice().reverse().map((w) => (
-                    <div key={w.id} className="p-1.5 bg-slate-950/70 rounded-lg text-[10px] flex justify-between items-center text-gray-300">
-                      <span>{toBnNum(w.date, isBn)}</span>
-                      <span className="font-bold text-rose-300">-{toBnCurrency(w.amount, isBn)}</span>
-                      <button
-                        onClick={() => onDeleteWithdrawal(w.id)}
-                        className="text-rose-400 hover:text-rose-300 text-[10px] ml-2"
-                        title={t.delete}
-                      >
-                        <i className="fa-solid fa-xmark"></i>
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
+                {displayedMonths.length === 0 ? (
+                  <div className="p-4 bg-slate-950/70 border border-dashed border-slate-700 rounded-xl text-center text-[11px] text-gray-400">
+                    {isBn
+                      ? 'এখনো কোনো বেতন আদায়ের রেকর্ড পাওয়া যায়নি।'
+                      : 'No fee collection records found yet.'}
+                  </div>
+                ) : (
+                  <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
+                    {displayedMonths.map((row) => {
+                      const isRowSelected = selectedMonthKey === row.key;
+                      return (
+                        <button
+                          type="button"
+                          key={row.key}
+                          onClick={() =>
+                            setSelectedMonthKey((prev) => (prev === row.key ? 'all' : row.key))
+                          }
+                          className={`w-full text-left rounded-xl px-3 py-2.5 flex items-center justify-between gap-2 transition cursor-pointer border ${
+                            isRowSelected
+                              ? 'bg-emerald-950/80 border-amber-400/60'
+                              : 'bg-slate-950/85 hover:bg-slate-950 border-teal-500/25'
+                          }`}
+                        >
+                          <div>
+                            <div className="text-xs font-extrabold text-white flex items-center gap-1.5">
+                              <span className="w-2 h-2 rounded-full bg-emerald-400"></span>
+                              <span>{row.monthLabel}</span>
+                            </div>
+                            <span className="text-[10px] text-gray-400 pl-3.5 block">
+                              {isBn
+                                ? `${toBnNum(row.count, isBn)} জন/টি আদায়`
+                                : `${row.count} entries`}
+                            </span>
+                          </div>
+                          <div className="text-right shrink-0">
+                            <span className="text-[9px] text-emerald-300 block font-bold">
+                              {isBn ? 'শিক্ষকের ৫০%' : 'Teacher 50%'}
+                            </span>
+                            <span className="text-sm font-black text-amber-300">
+                              {toBnCurrency(row.teacher50, isBn)}
+                            </span>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
             </div>
           )}
 
@@ -283,49 +520,112 @@ export const TeacherListModal: React.FC<TeacherListModalProps> = ({
           <div>
             <h4 className="text-xs font-bold text-emerald-300 mb-2 flex items-center gap-1">
               <i className="fa-solid fa-users text-amber-400"></i>
-              {isBn ? `শাখাভিত্তিক ওস্তাদগণ (${toBnNum(branches.length, isBn)}টি কেন্দ্র)` : `All Teachers (${branches.length} Centres)`}
+              {isAdmin
+                ? isBn
+                  ? `শাখাভিত্তিক ওস্তাদগণ (${toBnNum(visibleBranches.length, isBn)}টি কেন্দ্র)`
+                  : `All Teachers (${visibleBranches.length} Centres)`
+                : isBn
+                ? `যুক্তকৃত কেন্দ্রের শিক্ষক (${toBnNum(visibleBranches.length, isBn)}টি)`
+                : 'Connected Centre Teacher'}
             </h4>
 
-            {branches.length === 0 ? (
+            {visibleBranches.length === 0 ? (
               <div className="p-4 bg-slate-800/40 rounded-2xl border border-dashed border-emerald-500/20 text-center text-xs text-gray-400">
-                {isBn ? 'কোনো কেন্দ্র বা শিক্ষক এখনও এন্ট্রি করা হয়নি।' : 'No teachers added yet.'}
+                {isBn
+                  ? 'এখনো কোনো কেন্দ্র যুক্ত করা হয়নি। "কেন্দ্র যুক্ত করুন" থেকে কেন্দ্র যুক্ত করুন।'
+                  : 'No centre connected yet.'}
               </div>
             ) : (
               <div className="space-y-2">
-                {branches.map((b) => {
+                {visibleBranches.map((b) => {
                   const studentCount = students.filter((s) => s.branchId === b.id).length;
-                  const bFees = feePayments
-                    .filter((f) => f.branchId === b.id)
-                    .reduce((sum, f) => sum + f.amount, 0);
-                  const b50 = bFees * 0.5;
+                  const branchFees = safeFeePayments.filter((f) => f.branchId === b.id);
+                  const filteredBranchFees =
+                    selectedMonthKey === 'all'
+                      ? branchFees
+                      : branchFees.filter((f) => {
+                          const ym = extractFeeMonthYear(f);
+                          const key = ym
+                            ? `${ym.year}-${String(ym.month).padStart(2, '0')}`
+                            : 'unknown';
+                          return key === selectedMonthKey;
+                        });
+                  const b50 =
+                    filteredBranchFees.reduce((sum, f) => sum + (Number(f.amount) || 0), 0) * 0.5;
+                  const isActiveCard = !isCombinedAllCentres && activeTeacher?.branchId === b.id;
 
                   return (
                     <div
+                      role="button"
+                      tabIndex={0}
                       key={b.id}
-                      className="p-3 bg-slate-800/80 border border-emerald-500/20 rounded-2xl flex items-center justify-between gap-2 shadow"
+                      onClick={() => handleLedgerSelectChange(b.id)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          handleLedgerSelectChange(b.id);
+                        }
+                      }}
+                      className={`w-full text-left p-3 rounded-2xl flex items-center justify-between gap-2 shadow transition cursor-pointer border ${
+                        isActiveCard
+                          ? 'bg-emerald-950/70 border-emerald-400/70 ring-1 ring-emerald-400/40'
+                          : 'bg-slate-800/80 hover:bg-slate-800 border-emerald-500/20'
+                      }`}
                     >
                       <div>
                         <div className="flex items-center gap-1.5">
                           <span className="text-xs font-bold text-white">
                             {b.teacherName || (isBn ? 'ওস্তাদের নাম নেই' : 'No teacher')}
                           </span>
+                          {isActiveCard && (
+                            <span className="text-[9px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-400/40 font-bold">
+                              নির্বাচিত
+                            </span>
+                          )}
                         </div>
                         <div className="text-[11px] text-emerald-200 mt-0.5 flex items-center gap-1">
                           <i className="fa-solid fa-mosque text-[10px] text-teal-400"></i>
                           <span>{b.name}</span>
                         </div>
                         {b.teacherPhone && (
-                          <div className="text-[10px] text-amber-300 mt-0.5 flex items-center gap-1">
+                          <a
+                            href={toTelHref(b.teacherPhone)}
+                            onClick={(e) => e.stopPropagation()}
+                            className="inline-flex items-center gap-1 text-[10px] text-amber-300 hover:text-amber-200 mt-0.5 underline decoration-amber-400/40 font-mono"
+                            title={isBn ? 'সরাসরি কল করুন' : 'Call directly'}
+                          >
                             <i className="fa-solid fa-phone text-[9px]"></i>
                             <span>{toBnNum(b.teacherPhone, isBn)}</span>
+                          </a>
+                        )}
+                        {(b.jimmadarName || b.jimmadarPhone) && (
+                          <div className="text-[10px] text-amber-200/90 mt-0.5 flex items-center gap-1 flex-wrap">
+                            <span>জিম্মাদার: {b.jimmadarName || '-'}</span>
+                            {b.jimmadarPhone && (
+                              <a
+                                href={toTelHref(b.jimmadarPhone)}
+                                onClick={(e) => e.stopPropagation()}
+                                className="text-yellow-300 hover:underline font-mono"
+                                title={isBn ? 'জিম্মাদারকে কল করুন' : 'Call Jimmadar'}
+                              >
+                                ({toBnNum(b.jimmadarPhone, isBn)})
+                              </a>
+                            )}
                           </div>
                         )}
-                        <div className="text-[10px] text-teal-300 mt-0.5 font-bold">
-                          {isBn ? 'মোট ৫০% পাওনা: ' : '50% Earned: '}{toBnCurrency(b50, isBn)}
+                        <div className="text-[10.5px] text-amber-300 mt-1 font-extrabold">
+                          {selectedMonthKey === 'all'
+                            ? isBn
+                              ? 'শিক্ষকের ৫০%: '
+                              : 'Teacher 50%: '
+                            : isBn
+                            ? 'নির্বাচিত মাসের ৫০%: '
+                            : 'Selected Month 50%: '}
+                          {toBnCurrency(b50, isBn)}
                         </div>
                       </div>
 
-                      <div className="text-right">
+                      <div className="text-right shrink-0">
                         <span className="text-xs font-bold text-cyan-300 bg-cyan-950/80 border border-cyan-500/30 px-2 py-1 rounded-xl">
                           {isBn ? `${toBnNum(studentCount, isBn)} জন ছাত্র` : `${studentCount} Students`}
                         </span>
@@ -341,8 +641,9 @@ export const TeacherListModal: React.FC<TeacherListModalProps> = ({
         {/* Footer */}
         <div className="p-3 bg-slate-900 border-t border-emerald-500/20">
           <button
+            type="button"
             onClick={onClose}
-            className="w-full bg-slate-800 hover:bg-slate-700 text-gray-300 font-bold py-2 rounded-xl text-xs transition"
+            className="w-full bg-slate-800 hover:bg-slate-700 text-gray-300 font-bold py-2 rounded-xl text-xs transition cursor-pointer"
           >
             {t.close}
           </button>

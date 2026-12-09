@@ -1,12 +1,22 @@
-export type TimeSlot = 'সকাল' | 'বিকাল';
+export type TimeSlot = 'সকাল' | 'দুপুর' | 'বিকাল' | 'রাত';
+
+export type TeacherQualification =
+  | 'হাফেজ'
+  | 'হাফেজ মাওলানা'
+  | 'মাওলানা'
+  | 'মুফতি'
+  | 'হাফেজ মুফতি';
 
 export interface Branch {
   id: string;
   name: string; // কেন্দ্রের নাম (বাংলা)
   location: string; // কেন্দ্রের স্থান / ঠিকানা
-  timeSlot: TimeSlot; // পড়ার সময় (শুধুমাত্র সকাল ও বিকাল)
+  timeSlot: TimeSlot; // পড়ার সময় (সকাল, দুপুর, বিকাল, রাত)
+  jimmadarName?: string; // জিম্মাদারের নাম
+  jimmadarPhone?: string; // জিম্মাদারের মোবাইল নাম্বার
   teacherName: string; // নিযুক্ত ওস্তাদ
-  teacherPhone: string; // মোবাইল
+  teacherPhone: string; // মোবাইল / ইউজার আইডি
+  teacherQualification?: TeacherQualification | string; // শিক্ষকের যোগ্যতা
   monthlyFee?: number; // ডিফল্ট বা কাস্টম ফি
   createdAt: string;
 }
@@ -124,12 +134,52 @@ export interface DailyAttendanceRecord {
   createdAt: string;
 }
 
+export type UserRole = 'admin' | 'teacher';
+
 export interface UserAccount {
-  identifier: string; // Mobile or Email
+  identifier: string; // Mobile, Username, or Email
   password?: string;
   name?: string;
+  address?: string; // শিক্ষকের ঠিকানা
+  phone?: string; // শিক্ষকের ফোন নাম্বার
+  qualification?: TeacherQualification | string; // শিক্ষকের যোগ্যতা
+  teacherEmail?: string;
+  role?: UserRole;
+  assignedBranchId?: string; // 'all' or primary branchId
+  assignedBranchIds?: string[]; // Multiple connected centre IDs kept intact together
+  isActive?: boolean;
   isLoggedIn: boolean;
   lastSyncedAt?: string;
+  impersonatedFromAdmin?: {
+    identifier: string;
+    password?: string;
+    name?: string;
+  };
+}
+
+export interface TeacherAccountRecord {
+  identifier: string;
+  password: string;
+  name: string;
+  address?: string; // শিক্ষকের ঠিকানা
+  phone?: string; // শিক্ষকের ফোন নাম্বার
+  qualification?: TeacherQualification | string; // শিক্ষকের যোগ্যতা
+  teacherEmail?: string;
+  role: UserRole;
+  assignedBranchId?: string;
+  assignedBranchIds?: string[];
+  centreLogins?: Record<string, { password?: string; assignedAt?: string }>;
+  isActive: boolean;
+  createdAt?: string;
+  lastUpdated?: string;
+}
+
+export interface CentreCredentialRecord {
+  branchId: string;
+  teacherId: string;
+  identifier: string;
+  password: string;
+  claimHash?: string;
 }
 
 export interface MaktabDataStore {
@@ -144,4 +194,6 @@ export interface MaktabDataStore {
   teacherWithdrawals: TeacherWithdrawal[];
   attendanceRecords: DailyAttendanceRecord[];
   account?: UserAccount;
+  lastUpdated?: string;
+  deletedIds?: Record<string, string>;
 }

@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { translations, Language } from '../utils/translations';
-import { DIRECTOR_NAME, DIRECTOR_PHONE, DEVELOPER_NAME, DEVELOPER_PHONE } from '../utils/storage';
+import { DIRECTOR_NAME, DIRECTOR_PHONE, DEVELOPER_NAME, DEVELOPER_PHONE, toBnNum } from '../utils/storage';
+import { PhoneActionTrigger } from './PhoneActionTrigger';
 
 interface AppDownloadModalProps {
   isOpen: boolean;
@@ -392,14 +393,28 @@ export const AppDownloadModal: React.FC<AppDownloadModalProps> = ({
           )}
 
           {/* Footer Contact Info */}
-          <div className="p-3 rounded-2xl bg-slate-950 border border-slate-800 text-[10px] text-gray-400 flex justify-between items-center">
-            <div>
-              <p className="font-bold text-gray-200">পরিচালক: {DIRECTOR_NAME}</p>
-              <p>মোবাইল: {DIRECTOR_PHONE}</p>
+          <div className="px-2.5 py-2 rounded-xl bg-slate-950 border border-slate-800 text-[9px] text-gray-400 flex justify-between items-center gap-2">
+            <div className="min-w-0">
+              <p className="font-semibold text-gray-300 truncate">{t.directorLabel} {DIRECTOR_NAME}</p>
+              <PhoneActionTrigger
+                phone={DIRECTOR_PHONE}
+                contactName={DIRECTOR_NAME}
+                roleLabel={isBn ? 'পরিচালক' : 'Director'}
+                displayText={`${t.mobileLabel} ${toBnNum(DIRECTOR_PHONE, isBn)}`}
+                language={language}
+                className="text-[8.5px] text-amber-300 hover:underline font-mono"
+              />
             </div>
-            <div className="text-right">
-              <p className="font-bold text-gray-300">ডেভেলপার: {DEVELOPER_NAME}</p>
-              <p>মোবাইল: {DEVELOPER_PHONE}</p>
+            <div className="text-right min-w-0">
+              <p className="font-semibold text-gray-300 truncate">{t.developerLabel} {DEVELOPER_NAME}</p>
+              <PhoneActionTrigger
+                phone={DEVELOPER_PHONE}
+                contactName={DEVELOPER_NAME}
+                roleLabel={isBn ? 'অ্যাপস প্রস্তুতকারক' : 'App Developer'}
+                displayText={`${t.mobileLabel} ${toBnNum(DEVELOPER_PHONE, isBn)}`}
+                language={language}
+                className="text-[8.5px] text-sky-300 hover:underline font-mono"
+              />
             </div>
           </div>
         </div>

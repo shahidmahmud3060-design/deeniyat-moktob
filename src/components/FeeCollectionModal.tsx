@@ -1,7 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { FeePayment, Student, Branch } from '../types';
-import { BENGALI_MONTHS, toBnCurrency, toBnNum, sortStudentsByRoll } from '../utils/storage';
+import { BENGALI_MONTHS, toBnCurrency, toBnNum, sortStudentsByRoll, matchesMonthYear } from '../utils/storage';
 import { translations, Language } from '../utils/translations';
+import { MonthYearPicker } from './MonthYearPicker';
+import { exportMaktabReportPng, printMaktabReport } from '../utils/pdfExport';
+import { generateAutoReceiptNo, resolveReceiptNo } from '../utils/feeReceipt';
+import { FeeReceiptModal } from './FeeReceiptModal';
 
 interface FeeCollectionModalProps {
   isOpen: boolean;
@@ -9,8 +13,11 @@ interface FeeCollectionModalProps {
   students: Student[];
   branches: Branch[];
   feePayments: FeePayment[];
+  allFeePayments?: FeePayment[];
   onSavePayment: (payment: FeePayment) => void;
   defaultMonthYear?: string; // "MM-YYYY"
+  defaultBranchId?: string;
+  isAdmin?: boolean;
   language?: Language;
 }
 
@@ -20,8 +27,11 @@ export const FeeCollectionModal: React.FC<FeeCollectionModalProps> = ({
   students,
   branches,
   feePayments,
+  allFeePayments,
   onSavePayment,
   defaultMonthYear,
+  defaultBranchId,
+  isAdmin = false,
   language = 'bn',
 }) => {
   const isBn = language === 'bn';
@@ -31,6 +41,7 @@ export const FeeCollectionModal: React.FC<FeeCollectionModalProps> = ({
   const safeStudents = sortStudentsByRoll(Array.isArray(students) ? students : []);
   const safeBranches = Array.isArray(branches) ? branches : [];
   const safeFeePayments = Array.isArray(feePayments) ? feePayments : [];
+  const globalFeePayments = Array.isArray(allFeePayments) && allFeePayments.length > 0 ? allFeePayments : safeFeePayments;
 
   // Default month and year
   const now = new Date();
@@ -39,16 +50,36 @@ export const FeeCollectionModal: React.FC<FeeCollectionModalProps> = ({
   const defaultMonthYearVal = `${currentYearNum}-${currentMonthNum < 10 ? '0' + currentMonthNum : currentMonthNum}`;
 
   const [genderFilter, setGenderFilter] = useState<'all' | 'boy' | 'girl'>('all');
-  const [branchFilter, setBranchFilter] = useState<string>('all');
+  const [branchFilter, setBranchFilter] = useState<string>(() => (isAdmin || safeBranches.length > 1 ? 'all' : safeBranches[0]?.id || 'none'));
   const [studentId, setStudentId] = useState<string>(safeStudents[0]?.id || '');
   const [studentRoll, setStudentRoll] = useState<string>(safeStudents[0]?.roll || '');
   const [selectedMonthYearInput, setSelectedMonthYearInput] = useState<string>(defaultMonthYearVal);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    if (defaultMonthYear && /^\d{2}-\d{4}$/.test(defaultMonthYear)) {
+      const [m, y] = defaultMonthYear.split('-');
+      setSelectedMonthYearInput(`${y}-${m}`);
+    }
+    if (!isAdmin && safeBranches.length <= 1) {
+      setBranchFilter(safeBranches[0]?.id || 'none');
+    } else if (defaultBranchId && defaultBranchId !== 'none') {
+      setBranchFilter(defaultBranchId);
+    } else {
+      setBranchFilter('all');
+    }
+  }, [isOpen, defaultMonthYear, defaultBranchId, isAdmin, safeBranches]);
   const [amount, setAmount] = useState<string>('200');
   const [collectorName, setCollectorName] = useState<string>('');
   const [date, setDate] = useState(() => new Date().toISOString().split('T')[0]);
   const [note, setNote] = useState<string>('');
   const [successMsg, setSuccessMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
+  const [pdfStatus, setPdfStatus] = useState<{ state: 'idle' | 'loading' | 'success' | 'error'; message: string }>({
+    state: 'idle',
+    message: '',
+  });
+  const [activeReceiptPayment, setActiveReceiptPayment] = useState<FeePayment | null>(null);
 
   // Selected student
   const currentStudent = safeStudents.find((s) => s.id === studentId) || safeStudents[0];
@@ -147,8 +178,12 @@ export const FeeCollectionModal: React.FC<FeeCollectionModalProps> = ({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!currentStudent) {
-      setErrorMsg(isBn ? 'অনুগ্রহ করে একজন শিক্ষার্থী নির্বাচন করুন' : 'Please select a student');
+    if (!currentStudent || !studentBranch) {
+      setErrorMsg(
+        isBn
+          ? 'বৈধ কেন্দ্র ও শিক্ষার্থী নির্বাচন করুন (কেন্দ্র ছাড়া বেতন এন্ট্রি করা যাবে না)'
+          : 'Please select a valid student belonging to a centre'
+      );
       return;
     }
 
@@ -159,6 +194,7 @@ export const FeeCollectionModal: React.FC<FeeCollectionModalProps> = ({
     }
 
     setErrorMsg('');
+    const autoReceiptNo = generateAutoReceiptNo(globalFeePayments);
     const payment: FeePayment = {
       id: `fee_${Date.now()}`,
       date,
@@ -172,16 +208,94 @@ export const FeeCollectionModal: React.FC<FeeCollectionModalProps> = ({
       branchId: currentStudent.branchId,
       amount: parsedAmount,
       collectorName: collectorName.trim() || (studentBranch?.teacherName || (isBn ? 'মক্তব দায়িত্বশীল' : 'Maktab Incharge')),
+      receiptNo: autoReceiptNo,
       note: note.trim(),
     };
 
     onSavePayment(payment);
+    setActiveReceiptPayment(payment);
+    setNote('');
     setSuccessMsg(
       isBn
-        ? `${currentStudent.gender === 'girl' ? '👧' : '👦'} ${currentStudent.name} এর (${displayMMYYYY}) মাসের বেতন আদায় সম্পন্ন হয়েছে!`
-        : `Fee for ${currentStudent.name} (${displayMMYYYY}) collected successfully!`
+        ? `${currentStudent.name} এর (${displayMMYYYY}) বেতন আদায় সম্পন্ন! ক্রঃ নং: ${toBnNum(autoReceiptNo, true)}`
+        : `Fee for ${currentStudent.name} (${displayMMYYYY}) collected! Serial: ${autoReceiptNo}`
     );
-    setTimeout(() => setSuccessMsg(''), 3000);
+    setTimeout(() => setSuccessMsg(''), 4000);
+  };
+
+  const nextAutoReceiptPreview = generateAutoReceiptNo(globalFeePayments);
+
+  const monthPad = moStr || (currentMonthNum < 10 ? `0${currentMonthNum}` : `${currentMonthNum}`);
+  const monthlyFilteredFees = safeFeePayments.filter((f) => {
+    const matchBr = branchFilter === 'all' || (branchFilter !== 'none' && f.branchId === branchFilter);
+    return matchBr && matchesMonthYear(f, parsedMonthNum, parsedYear);
+  });
+  const monthlyFeeSum = monthlyFilteredFees.reduce((s, f) => s + (f.amount || 0), 0);
+
+  const handleFeesExport = async (mode: 'png' | 'print') => {
+    if (pdfStatus.state === 'loading') return;
+    const selectedBr =
+      branchFilter && branchFilter !== 'all' && branchFilter !== 'none'
+        ? safeBranches.find((b) => b.id === branchFilter) || null
+        : safeBranches.length === 1
+        ? safeBranches[0]
+        : null;
+    const brName = selectedBr
+      ? selectedBr.name
+      : isBn
+      ? 'দ্বীনিয়াত মক্তব (সব কেন্দ্র)'
+      : 'Deeniyat Maktab (All Centres)';
+
+    const isPrint = mode === 'print';
+    setPdfStatus({
+      state: 'loading',
+      message: isPrint ? 'বেতন হিসাব প্রিন্ট প্রস্তুত হচ্ছে...' : 'বেতন হিসাব PNG ছবি তৈরি হচ্ছে...',
+    });
+    try {
+      const payload = {
+        reportType: 'fee' as const,
+        branchName: brName,
+        branchDetails: selectedBr,
+        displayMMYYYY: `${monthPad}:${parsedYear}`,
+        dashMMYYYY: displayMMYYYY,
+        monthNameBn: parsedMonthNameBn,
+        yearNum: parsedYear,
+        students: safeStudents,
+        allStudents: safeStudents,
+        branches: safeBranches,
+        fees: monthlyFilteredFees,
+        bookSales: [],
+        otherIncomes: [],
+        expenses: [],
+        deposits: [],
+        totalFeeAmount: monthlyFeeSum,
+        teacherShare50: monthlyFeeSum * 0.5,
+        netFeeShare50: monthlyFeeSum * 0.5,
+        totalBookSalesAmount: 0,
+        totalBookBuyersCount: 0,
+        totalBookQtySold: 0,
+        totalOtherIncome: 0,
+        grossTotalIncome: monthlyFeeSum,
+        totalExpense: 0,
+        totalDeposited: 0,
+        netAccountBalance: monthlyFeeSum * 0.5,
+        isBn,
+      };
+      const res = isPrint ? await printMaktabReport(payload) : await exportMaktabReportPng(payload);
+      setPdfStatus({
+        state: 'success',
+        message: isPrint
+          ? `প্রিন্ট প্রস্তুত (${toBnNum(res.pageCount, isBn)} পৃষ্ঠা) — প্রিন্ট অপশন থেকে PDF সেভ করা যাবে`
+          : `PNG ডাউনলোড সম্পন্ন (${toBnNum(res.pageCount, isBn)}টি ছবি): ${res.fileName}`,
+      });
+    } catch {
+      setPdfStatus({
+        state: 'error',
+        message: isPrint
+          ? 'প্রিন্ট প্রস্তুত করতে সমস্যা হয়েছে, আবার চেষ্টা করুন।'
+          : 'PNG ডাউনলোড করতে সমস্যা হয়েছে, আবার চেষ্টা করুন।',
+      });
+    }
   };
 
   return (
@@ -236,10 +350,14 @@ export const FeeCollectionModal: React.FC<FeeCollectionModalProps> = ({
                   onChange={(e) => setBranchFilter(e.target.value)}
                   className="w-full bg-slate-900 border border-emerald-500/30 rounded-xl px-2 py-1.5 text-[11px] text-emerald-200 outline-none"
                 >
-                  <option value="all">{isBn ? 'সব কেন্দ্র' : 'All Centres'}</option>
-                  {safeBranches.map((b) => (
-                    <option key={b.id} value={b.id}>{b.name}</option>
-                  ))}
+                  {(isAdmin || safeBranches.length > 1) && <option value="all">{isBn ? 'সব কেন্দ্র' : 'All Centres'}</option>}
+                  {safeBranches.length === 0 ? (
+                    <option value="none">{isBn ? 'কোনো কেন্দ্র যুক্ত নেই' : 'No centre connected'}</option>
+                  ) : (
+                    safeBranches.map((b) => (
+                      <option key={b.id} value={b.id}>{b.name}</option>
+                    ))
+                  )}
                 </select>
               </div>
 
@@ -293,11 +411,11 @@ export const FeeCollectionModal: React.FC<FeeCollectionModalProps> = ({
                   <select
                     value={studentId}
                     onChange={(e) => handleStudentSelect(e.target.value)}
-                    className="w-full bg-slate-900 border border-emerald-500/30 rounded-xl px-2.5 py-2 text-xs text-white outline-none focus:border-emerald-400 font-bold"
+                    className="w-full bg-slate-900 border border-emerald-500/30 rounded-xl px-2.5 py-2 text-sm font-sutonny text-white outline-none focus:border-emerald-400 font-bold"
                   >
                     {filteredStudents.map((st) => (
-                      <option key={st.id} value={st.id}>
-                        {st.gender === 'girl' ? '👧 ছাত্রী' : '👦 ছাত্র'} | রোল {toBnNum(st.roll, isBn)}: {st.name} ({st.classLevel})
+                      <option key={st.id} value={st.id} className="font-sutonny">
+                        রোল {toBnNum(st.roll, isBn)}: {st.name}
                       </option>
                     ))}
                   </select>
@@ -318,22 +436,15 @@ export const FeeCollectionModal: React.FC<FeeCollectionModalProps> = ({
               </div>
             </div>
 
-            {/* স্বয়ংক্রিয় তথ্য প্রদর্শন */}
+            {/* স্বয়ংক্রিয় তথ্য প্রদর্শন - লিঙ্গ ও ক্লাস ছাড়া শুধু নাম, রোল ও কেন্দ্র */}
             {currentStudent && (
               <div className="p-2.5 bg-slate-950/80 rounded-xl border border-emerald-500/20 text-xs flex justify-between items-center text-gray-300">
-                <div className="flex items-center gap-1.5 flex-wrap">
-                  <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
-                    currentStudent.gender === 'girl'
-                      ? 'bg-pink-950/80 text-pink-300 border border-pink-500/40'
-                      : 'bg-blue-950/80 text-blue-300 border border-blue-500/40'
-                  }`}>
-                    {currentStudent.gender === 'girl' ? '👧 ছাত্রী' : '👦 ছাত্র'}
-                  </span>
+                <div className="flex items-center gap-2">
                   <span className="text-amber-300 font-bold">
                     {isBn ? `রোল: ${toBnNum(currentStudent.roll, isBn)}` : `Roll: ${currentStudent.roll}`}
                   </span>
                   <span className="text-gray-500">•</span>
-                  <span>{currentStudent.classLevel}</span>
+                  <span className="font-sutonny text-sm font-extrabold text-white">{currentStudent.name}</span>
                 </div>
                 <div className="text-emerald-300 font-semibold truncate max-w-[150px]">
                   {studentBranch ? studentBranch.name : (isBn ? 'শাখা নেই' : 'No centre')}
@@ -346,14 +457,17 @@ export const FeeCollectionModal: React.FC<FeeCollectionModalProps> = ({
               <label className="text-[11px] font-semibold text-emerald-200 block mb-1 flex items-center justify-between">
                 <span>{isBn ? 'বেতনের মাস ও বছর (এক ঘরে নির্বাচন)' : 'Fee Month & Year (Combined)'} <span className="text-rose-400">*</span></span>
                 <span className="text-amber-300 font-mono text-[10px] bg-slate-950 px-2 py-0.5 rounded border border-emerald-500/30">
-                  {displayMMYYYY}
+                  {`${moStr || (currentMonthNum < 10 ? '0' + currentMonthNum : currentMonthNum)}:${parsedYear}`}
                 </span>
               </label>
-              <input
-                type="month"
-                value={selectedMonthYearInput}
-                onChange={(e) => setSelectedMonthYearInput(e.target.value)}
-                className="w-full bg-slate-900 border border-emerald-500/30 rounded-xl px-3 py-2 text-xs text-amber-300 font-bold outline-none focus:border-emerald-400 cursor-pointer"
+              <MonthYearPicker
+                month={parsedMonthNum}
+                year={parsedYear}
+                onChange={(m, y) => {
+                  const mPad = m < 10 ? `0${m}` : `${m}`;
+                  setSelectedMonthYearInput(`${y}-${mPad}`);
+                }}
+                isBn={isBn}
               />
             </div>
 
@@ -424,14 +538,17 @@ export const FeeCollectionModal: React.FC<FeeCollectionModalProps> = ({
                 />
               </div>
               <div>
-                <label className="text-[11px] font-semibold text-emerald-200 block mb-1">
-                  {isBn ? 'রশিদ / নোট (ঐচ্ছিক)' : 'Receipt / Note'}
+                <label className="text-[11px] font-semibold text-emerald-200 block mb-1 flex items-center justify-between gap-1">
+                  <span>{isBn ? 'নোট (ক্রঃ নং অটো)' : 'Note (Auto Serial)'}</span>
+                  <span className="text-[9.5px] font-bold text-amber-300 bg-slate-950 px-1.5 py-0.5 rounded border border-amber-400/35">
+                    {isBn ? `ক্রঃ ${toBnNum(nextAutoReceiptPreview, true)}` : `#${nextAutoReceiptPreview}`}
+                  </span>
                 </label>
                 <input
                   type="text"
                   value={note}
                   onChange={(e) => setNote(e.target.value)}
-                  placeholder={isBn ? 'রশিদ নং' : 'Receipt No.'}
+                  placeholder={isBn ? 'ঐচ্ছিক মন্তব্য লিখুন' : 'Optional note'}
                   className="w-full bg-slate-900 border border-emerald-500/30 rounded-xl px-3 py-2 text-xs text-white placeholder-gray-500 outline-none"
                 />
               </div>
@@ -447,32 +564,88 @@ export const FeeCollectionModal: React.FC<FeeCollectionModalProps> = ({
             </button>
           </form>
 
-          {/* Recent Collections */}
-          <div>
-            <h4 className="text-xs font-bold text-gray-300 mb-2 flex items-center gap-1">
-              <i className="fa-solid fa-receipt text-amber-400"></i>
-              {isBn ? 'সাম্প্রতিক আদায়কৃত বেতন (MM-YYYY)' : 'Recent Fees (MM-YYYY)'}
-            </h4>
-            <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
-              {feePayments.slice(-5).reverse().map((fee) => (
-                <div key={fee.id} className="p-2.5 bg-slate-800/80 rounded-xl border border-emerald-500/20 text-xs flex justify-between items-center">
-                  <div>
-                    <span className="font-bold text-white flex items-center gap-1">
-                      <span>{fee.studentGender === 'girl' ? '👧' : '👦'}</span>
-                      <span>{fee.studentName}</span>
-                      {fee.studentRoll && (
-                        <span className="text-[10px] bg-slate-900 text-amber-300 px-1 rounded border border-gray-700 font-mono">
-                          রোল: {toBnNum(fee.studentRoll, isBn)}
+          {/* Recent Collections & PNG / Print Export */}
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <h4 className="text-xs font-bold text-gray-300 flex items-center gap-1">
+                <i className="fa-solid fa-receipt text-amber-400"></i>
+                {isBn ? `সাম্প্রতিক বেতন (${toBnNum(monthlyFilteredFees.length, isBn)} জন • ${toBnCurrency(monthlyFeeSum, isBn)})` : `Fees (${monthlyFilteredFees.length})`}
+              </h4>
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  disabled={pdfStatus.state === 'loading'}
+                  onClick={() => handleFeesExport('png')}
+                  className="px-2.5 py-1 bg-gradient-to-r from-emerald-600 to-blue-600 hover:from-emerald-500 hover:to-blue-500 border border-emerald-300/40 text-white rounded-xl text-[11px] font-bold flex items-center gap-1 transition cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                >
+                  <i className={`fa-solid ${pdfStatus.state === 'loading' ? 'fa-spinner fa-spin' : 'fa-image'} text-[10px]`}></i>
+                  <span>{isBn ? 'PNG' : 'PNG'}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={pdfStatus.state === 'loading'}
+                  onClick={() => handleFeesExport('print')}
+                  className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 border border-emerald-400/50 text-emerald-100 rounded-xl text-[11px] font-bold flex items-center gap-1 transition cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                >
+                  <i className={`fa-solid ${pdfStatus.state === 'loading' ? 'fa-spinner fa-spin' : 'fa-print'} text-emerald-300 text-[10px]`}></i>
+                  <span>{isBn ? 'প্রিন্ট' : 'Print'}</span>
+                </button>
+              </div>
+            </div>
+
+            {pdfStatus.state !== 'idle' && (
+              <div
+                className={`p-2 rounded-xl border text-[11px] font-bold flex items-center gap-1.5 ${
+                  pdfStatus.state === 'loading'
+                    ? 'bg-cyan-950/80 border-cyan-500/40 text-cyan-200'
+                    : pdfStatus.state === 'success'
+                    ? 'bg-emerald-950/80 border-emerald-500/40 text-emerald-200'
+                    : 'bg-rose-950/80 border-rose-500/40 text-rose-200'
+                }`}
+              >
+                <i className={`fa-solid ${pdfStatus.state === 'loading' ? 'fa-spinner fa-spin' : pdfStatus.state === 'success' ? 'fa-circle-check text-emerald-400' : 'fa-triangle-exclamation text-rose-400'}`}></i>
+                <span className="break-all">{pdfStatus.message}</span>
+              </div>
+            )}
+
+            <div className="space-y-1.5 max-h-44 overflow-y-auto pr-1">
+              {feePayments.slice(-5).reverse().map((fee) => {
+                const rNo = fee.receiptNo || resolveReceiptNo(fee, globalFeePayments);
+                return (
+                  <div key={fee.id} className="p-2.5 bg-slate-800/80 rounded-xl border border-emerald-500/20 text-xs flex justify-between items-center gap-2">
+                    <div className="min-w-0">
+                      <span className="font-bold text-white flex items-center gap-1.5 flex-wrap">
+                        <span className="font-sutonny text-sm truncate">{fee.studentName}</span>
+                        {fee.studentRoll && (
+                          <span className="text-[10px] bg-slate-900 text-amber-300 px-1 rounded border border-gray-700 font-mono">
+                            রোল: {toBnNum(fee.studentRoll, isBn)}
+                          </span>
+                        )}
+                      </span>
+                      <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                        <span className="text-[10px] text-amber-300 font-mono">
+                          ({fee.monthYear || `${fee.month} ${fee.year}`})
                         </span>
-                      )}
-                    </span>
-                    <span className="text-[10px] text-amber-300 ml-1.5 font-mono">
-                      ({fee.monthYear || `${fee.month} ${fee.year}`})
-                    </span>
+                        <span className="text-[9.5px] bg-emerald-950/80 text-cyan-200 px-1.5 py-0.5 rounded border border-cyan-500/30 font-bold">
+                          {isBn ? `ক্রঃ ${toBnNum(rNo, true)}` : `#${rNo}`}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span className="font-black text-amber-300">{toBnCurrency(fee.amount, isBn)}</span>
+                      <button
+                        type="button"
+                        onClick={() => setActiveReceiptPayment({ ...fee, receiptNo: rNo })}
+                        className="px-2 py-1 rounded-lg bg-emerald-700/80 hover:bg-emerald-600 border border-emerald-400/50 text-[10px] font-bold text-white flex items-center gap-1 transition active:scale-95 cursor-pointer"
+                        title={isBn ? 'বেতন রসিদ স্লিপ (৮.৫"×৩.৫") দেখুন' : 'View Fee Receipt Slip'}
+                      >
+                        <i className="fa-solid fa-receipt text-amber-300 text-[10px]"></i>
+                        <span>{isBn ? 'রসিদ' : 'Slip'}</span>
+                      </button>
+                    </div>
                   </div>
-                  <span className="font-black text-amber-300">{toBnCurrency(fee.amount, isBn)}</span>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         </div>
@@ -481,12 +654,31 @@ export const FeeCollectionModal: React.FC<FeeCollectionModalProps> = ({
         <div className="p-3 bg-slate-900 border-t border-emerald-500/20">
           <button
             onClick={onClose}
-            className="w-full bg-slate-800 hover:bg-slate-700 text-gray-300 font-bold py-2 rounded-xl text-xs transition"
+            className="w-full bg-slate-800 hover:bg-slate-700 text-gray-300 font-bold py-2 rounded-xl text-xs transition cursor-pointer"
           >
             {t.close}
           </button>
         </div>
       </div>
+
+      {/* Auto-generated 8.5" x 3.5" Student Fee Receipt Modal */}
+      <FeeReceiptModal
+        isOpen={Boolean(activeReceiptPayment)}
+        onClose={() => setActiveReceiptPayment(null)}
+        payment={activeReceiptPayment}
+        student={
+          activeReceiptPayment
+            ? safeStudents.find((s) => s.id === activeReceiptPayment.studentId) || null
+            : null
+        }
+        branch={
+          activeReceiptPayment
+            ? safeBranches.find((b) => b.id === activeReceiptPayment.branchId) || null
+            : null
+        }
+        allPayments={globalFeePayments}
+        language={language}
+      />
     </div>
   );
 };
