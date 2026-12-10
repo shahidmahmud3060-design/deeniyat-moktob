@@ -124,9 +124,9 @@ export function buildFeeReceiptDocumentHtml(options: FeeReceiptOptions): string 
   const serialNoDisplay = bn(resolveReceiptNo(payment, allPayments));
   const dateFormatted = formatDateDDMMYYYY(payment.date || new Date(), isBn);
 
-  const studentName = escapeHtml(payment.studentName || student?.name || '');
+  const studentName = escapeHtml(student?.name || payment.studentName || '');
   const branchName = escapeHtml(branch?.name || student?.branchLocation || '');
-  const studentRoll = bn(payment.studentRoll || student?.roll || '');
+  const studentRoll = bn(student?.roll || payment.studentRoll || '');
   const studentClass = escapeHtml(student?.classLevel || 'মক্তব');
   const monthDisplay = `${escapeHtml(payment.month || '')} ${bn(
     payment.year || new Date().getFullYear()

@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { FeePayment, BookSale, OtherIncome, Branch } from '../types';
+import { FeePayment, BookSale, OtherIncome, Branch, Student } from '../types';
 import { BENGALI_MONTHS, toBnCurrency, toBnNum, INCOME_CATEGORIES, formatDateDDMMYYYY, matchesMonthYear } from '../utils/storage';
 import { translations, Language } from '../utils/translations';
 import { exportMaktabReportPng, printMaktabReport } from '../utils/pdfExport';
@@ -8,6 +8,7 @@ import { MonthYearPicker } from './MonthYearPicker';
 interface IncomeModalProps {
   isOpen: boolean;
   onClose: () => void;
+  students?: Student[];
   branches?: Branch[];
   defaultBranchId?: string;
   isAdmin?: boolean;
@@ -24,6 +25,7 @@ interface IncomeModalProps {
 export const IncomeModal: React.FC<IncomeModalProps> = ({
   isOpen,
   onClose,
+  students = [],
   branches = [],
   defaultBranchId,
   isAdmin = false,
@@ -39,6 +41,7 @@ export const IncomeModal: React.FC<IncomeModalProps> = ({
   const isBn = language === 'bn';
   const t = translations[language];
 
+  const safeStudents = Array.isArray(students) ? students : [];
   const safeBranches = Array.isArray(branches) ? branches : [];
 
   // Form & Filter states
@@ -77,16 +80,36 @@ export const IncomeModal: React.FC<IncomeModalProps> = ({
 
   if (!isOpen) return null;
 
-  const safeFeePayments = (Array.isArray(feePayments) ? feePayments : []).filter(
-    (f) =>
-      (viewFilterBranchId === 'all' || (viewFilterBranchId !== 'none' && f.branchId === viewFilterBranchId)) &&
-      (periodFilter === 'all' || matchesMonthYear(f, pdfMonth, pdfYear))
+  const studentByIdMap = new Map<string, Student>(
+    safeStudents.filter((s) => Boolean(s?.id)).map((s) => [String(s.id).trim(), s])
   );
-  const safeBookSales = (Array.isArray(bookSales) ? bookSales : []).filter(
-    (b) =>
-      (viewFilterBranchId === 'all' || (viewFilterBranchId !== 'none' && b.branchId === viewFilterBranchId)) &&
-      (periodFilter === 'all' || matchesMonthYear(b, pdfMonth, pdfYear))
-  );
+  const safeFeePayments = (Array.isArray(feePayments) ? feePayments : [])
+    .filter(
+      (f) =>
+        (viewFilterBranchId === 'all' || (viewFilterBranchId !== 'none' && f.branchId === viewFilterBranchId)) &&
+        (periodFilter === 'all' || matchesMonthYear(f, pdfMonth, pdfYear))
+    )
+    .map((f) => {
+      const st = f.studentId ? studentByIdMap.get(String(f.studentId).trim()) : undefined;
+      return st
+        ? { ...f, studentName: st.name || f.studentName, studentRoll: st.roll || f.studentRoll }
+        : f;
+    });
+  const safeBookSales = (Array.isArray(bookSales) ? bookSales : [])
+    .filter(
+      (b) =>
+        (viewFilterBranchId === 'all' || (viewFilterBranchId !== 'none' && b.branchId === viewFilterBranchId)) &&
+        (periodFilter === 'all' || matchesMonthYear(b, pdfMonth, pdfYear))
+    )
+    .map((b) => {
+      const st =
+        b.studentId && b.studentId !== 'general'
+          ? studentByIdMap.get(String(b.studentId).trim())
+          : undefined;
+      return st
+        ? { ...b, studentName: st.name || b.studentName, studentRoll: st.roll || b.studentRoll }
+        : b;
+    });
   const safeOtherIncomes = (Array.isArray(otherIncomes) ? otherIncomes : []).filter(
     (o) =>
       (viewFilterBranchId === 'all' || (viewFilterBranchId !== 'none' && o.branchId === viewFilterBranchId)) &&

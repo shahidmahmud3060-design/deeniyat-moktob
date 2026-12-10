@@ -610,15 +610,18 @@ export const FeeCollectionModal: React.FC<FeeCollectionModalProps> = ({
 
             <div className="space-y-1.5 max-h-44 overflow-y-auto pr-1">
               {feePayments.slice(-5).reverse().map((fee) => {
+                const liveStudent = safeStudents.find((s) => s.id === fee.studentId);
+                const displayName = liveStudent?.name || fee.studentName;
+                const displayRoll = liveStudent?.roll || fee.studentRoll;
                 const rNo = fee.receiptNo || resolveReceiptNo(fee, globalFeePayments);
                 return (
                   <div key={fee.id} className="p-2.5 bg-slate-800/80 rounded-xl border border-emerald-500/20 text-xs flex justify-between items-center gap-2">
                     <div className="min-w-0">
                       <span className="font-bold text-white flex items-center gap-1.5 flex-wrap">
-                        <span className="font-sutonny text-sm truncate">{fee.studentName}</span>
-                        {fee.studentRoll && (
+                        <span className="font-sutonny text-sm truncate">{displayName}</span>
+                        {displayRoll && (
                           <span className="text-[10px] bg-slate-900 text-amber-300 px-1 rounded border border-gray-700 font-mono">
-                            রোল: {toBnNum(fee.studentRoll, isBn)}
+                            রোল: {toBnNum(displayRoll, isBn)}
                           </span>
                         )}
                       </span>
@@ -635,7 +638,14 @@ export const FeeCollectionModal: React.FC<FeeCollectionModalProps> = ({
                       <span className="font-black text-amber-300">{toBnCurrency(fee.amount, isBn)}</span>
                       <button
                         type="button"
-                        onClick={() => setActiveReceiptPayment({ ...fee, receiptNo: rNo })}
+                        onClick={() =>
+                          setActiveReceiptPayment({
+                            ...fee,
+                            studentName: displayName,
+                            studentRoll: displayRoll,
+                            receiptNo: rNo,
+                          })
+                        }
                         className="px-2 py-1 rounded-lg bg-emerald-700/80 hover:bg-emerald-600 border border-emerald-400/50 text-[10px] font-bold text-white flex items-center gap-1 transition active:scale-95 cursor-pointer"
                         title={isBn ? 'বেতন রসিদ স্লিপ (৮.৫"×৩.৫") দেখুন' : 'View Fee Receipt Slip'}
                       >

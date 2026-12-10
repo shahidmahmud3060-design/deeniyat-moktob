@@ -220,7 +220,7 @@ export function generateAutoSignatureSvgHtml(
   const seed = simpleHash(shortSigName);
   const tiltDeg = (-1.8 + (seed % 3) * 0.5).toFixed(1);
   const skewDeg = (-8 - (seed % 4)).toFixed(0);
-  const fontSize = shortSigName.length > 20 ? 18 : shortSigName.length > 14 ? 20.5 : 24;
+  const fontSize = shortSigName.length > 20 ? 14 : shortSigName.length > 14 ? 16 : 18;
 
   return `<div style="height:${heightPx}px;display:flex;align-items:flex-end;justify-content:center;line-height:1.05;padding-bottom:2px;overflow:visible;">
     <span style="display:inline-block;font-family:'Bengali Handwritten Signature','BenSenHandwriting','Galada','Noto Serif Bengali',cursive;font-style:normal;font-weight:400;font-size:${fontSize}px;color:${safeColor};letter-spacing:0.01em;white-space:nowrap;transform:skewX(${skewDeg}deg) rotate(${tiltDeg}deg);padding:0 6px;-webkit-font-smoothing:antialiased;">

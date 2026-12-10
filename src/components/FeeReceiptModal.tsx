@@ -73,9 +73,11 @@ export const FeeReceiptModal: React.FC<FeeReceiptModalProps> = ({
     if (!payment) return null;
     return {
       ...payment,
+      studentName: student?.name || payment.studentName,
+      studentRoll: student?.roll || payment.studentRoll,
       receiptNo: payment.receiptNo || resolveReceiptNo(payment, allPayments),
     };
-  }, [payment, allPayments]);
+  }, [payment, student, allPayments]);
 
   const receiptHtml = useMemo(() => {
     if (!resolvedPayment) return '';

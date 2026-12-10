@@ -152,9 +152,56 @@ export const MonthlyReportModal: React.FC<MonthlyReportModalProps> = ({
   // Safe Arrays with fallbacks
   const safeStudents: Student[] = Array.isArray(data?.students) ? data.students : [];
   const safeBranches: Branch[] = Array.isArray(branches) ? branches : [];
-  const feePayments: FeePayment[] = Array.isArray(data?.feePayments) ? data.feePayments : [];
-  const globalFeePayments = Array.isArray(allFeePayments) && allFeePayments.length > 0 ? allFeePayments : feePayments;
-  const bookSales: BookSale[] = Array.isArray(data?.bookSales) ? data.bookSales : [];
+  const studentByIdMap = new Map<string, Student>(
+    safeStudents.filter((s) => Boolean(s?.id)).map((s) => [String(s.id).trim(), s])
+  );
+  const feePayments: FeePayment[] = (Array.isArray(data?.feePayments) ? data.feePayments : []).map((f) => {
+    const st = f.studentId ? studentByIdMap.get(String(f.studentId).trim()) : undefined;
+    const syncedGender: FeePayment['studentGender'] = st
+      ? st.gender === 'girl'
+        ? 'girl'
+        : 'boy'
+      : f.studentGender;
+    return st
+      ? {
+          ...f,
+          studentName: st.name || f.studentName,
+          studentRoll: st.roll || f.studentRoll,
+          studentGender: syncedGender,
+        }
+      : f;
+  });
+  const globalFeePayments: FeePayment[] = (
+    Array.isArray(allFeePayments) && allFeePayments.length > 0 ? allFeePayments : feePayments
+  ).map((f) => {
+    const st = f.studentId ? studentByIdMap.get(String(f.studentId).trim()) : undefined;
+    const syncedGender: FeePayment['studentGender'] = st
+      ? st.gender === 'girl'
+        ? 'girl'
+        : 'boy'
+      : f.studentGender;
+    return st
+      ? {
+          ...f,
+          studentName: st.name || f.studentName,
+          studentRoll: st.roll || f.studentRoll,
+          studentGender: syncedGender,
+        }
+      : f;
+  });
+  const bookSales: BookSale[] = (Array.isArray(data?.bookSales) ? data.bookSales : []).map((s) => {
+    const st =
+      s.studentId && s.studentId !== 'general'
+        ? studentByIdMap.get(String(s.studentId).trim())
+        : undefined;
+    return st
+      ? {
+          ...s,
+          studentName: st.name || s.studentName,
+          studentRoll: st.roll || s.studentRoll,
+        }
+      : s;
+  });
   const otherIncomes: OtherIncome[] = Array.isArray(data?.otherIncomes) ? data.otherIncomes : [];
   const expenses: Expense[] = Array.isArray(data?.expenses) ? data.expenses : [];
   const deposits: Deposit[] = Array.isArray(data?.deposits) ? data.deposits : [];

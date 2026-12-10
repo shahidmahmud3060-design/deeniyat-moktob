@@ -1,4 +1,4 @@
-import { MaktabDataStore, Book, FeePayment } from '../types';
+import { MaktabDataStore, Book, FeePayment, Student, Gender } from '../types';
 
 export const DIRECTOR_NAME = 'হাফেজ মাওঃ আব্দুর রহমান';
 export const DIRECTOR_PHONE = '০১৭২৭-৮২৩৭৮৭';
@@ -308,6 +308,22 @@ export const normalizeMaktabData = (data: any): MaktabDataStore => {
     };
   }
 
+  const normalizedStudents: Student[] = Array.isArray(data.students)
+    ? sortStudentsByRoll(
+        data.students.map((s: any) => ({
+          ...s,
+          gender: s.gender === 'girl' ? 'girl' : 'boy',
+        }))
+      )
+    : [];
+
+  const studentByIdMap = new Map<string, Student>();
+  for (const st of normalizedStudents) {
+    if (st?.id) {
+      studentByIdMap.set(String(st.id).trim(), st);
+    }
+  }
+
   const rawFees = Array.isArray(data.feePayments) ? data.feePayments : [];
   const sortedFees = sortFeePaymentsChronologically(rawFees);
   let maxReceiptNum = 0;
@@ -323,32 +339,55 @@ export const normalizeMaktabData = (data: any): MaktabDataStore => {
 
   const normalizedFees = sortedFees.map((p) => {
     if (!p || typeof p !== 'object') return p;
+    const matchedStudent = p.studentId ? studentByIdMap.get(String(p.studentId).trim()) : undefined;
+    const syncedName = matchedStudent?.name || p.studentName;
+    const syncedRoll = matchedStudent?.roll || p.studentRoll;
+    const syncedGender: Gender | undefined = matchedStudent
+      ? matchedStudent.gender === 'girl'
+        ? 'girl'
+        : 'boy'
+      : p.studentGender;
+
     const existing = p.receiptNo ? toAsciiDigits(String(p.receiptNo).trim()) : '';
     if (existing && /^\d{1,5}$/.test(existing)) {
       return {
         ...p,
+        studentName: syncedName,
+        studentRoll: syncedRoll,
+        studentGender: syncedGender,
         receiptNo: existing.padStart(2, '0'),
       };
     }
     maxReceiptNum += 1;
     return {
       ...p,
+      studentName: syncedName,
+      studentRoll: syncedRoll,
+      studentGender: syncedGender,
       receiptNo: String(maxReceiptNum).padStart(2, '0'),
+    };
+  });
+
+  const rawBookSales = Array.isArray(data.bookSales) ? data.bookSales : [];
+  const normalizedBookSales = rawBookSales.map((bs: any) => {
+    if (!bs || typeof bs !== 'object') return bs;
+    const matchedStudent =
+      bs.studentId && bs.studentId !== 'general'
+        ? studentByIdMap.get(String(bs.studentId).trim())
+        : undefined;
+    if (!matchedStudent) return bs;
+    return {
+      ...bs,
+      studentName: matchedStudent.name || bs.studentName,
+      studentRoll: matchedStudent.roll || bs.studentRoll,
     };
   });
 
   return {
     branches: Array.isArray(data.branches) ? data.branches : [],
-    students: Array.isArray(data.students)
-      ? sortStudentsByRoll(
-          data.students.map((s: any) => ({
-            ...s,
-            gender: s.gender === 'girl' ? 'girl' : 'boy',
-          }))
-        )
-      : [],
+    students: normalizedStudents,
     books: Array.isArray(data.books) && data.books.length > 0 ? data.books : DEFAULT_DEENIYAT_BOOKS,
-    bookSales: Array.isArray(data.bookSales) ? data.bookSales : [],
+    bookSales: normalizedBookSales,
     feePayments: normalizedFees,
     expenses: Array.isArray(data.expenses) ? data.expenses : [],
     deposits: Array.isArray(data.deposits) ? data.deposits : [],

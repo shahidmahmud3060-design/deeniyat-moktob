@@ -227,8 +227,11 @@ export function buildMaktabReportDocumentHtml(options: ExportMaktabPdfOptions): 
     if (!studentByCompositeMap.has(key)) studentByCompositeMap.set(key, s);
   });
 
+  const resolveFeeStudent = (f: FeePayment): Student | undefined =>
+    f.studentId ? studentByIdMap.get(String(f.studentId).trim()) : undefined;
+
   const resolveFeeGender = (f: FeePayment): 'boy' | 'girl' => {
-    const byId = f.studentId ? studentByIdMap.get(String(f.studentId).trim()) : undefined;
+    const byId = resolveFeeStudent(f);
     if (byId) return byId.gender === 'girl' ? 'girl' : 'boy';
     const normRoll = toAsciiDigits(String(f.studentRoll || '').trim()).toLowerCase();
     const compKey = `${String(f.branchId || '').trim()}|${normRoll}|${String(f.studentName || '').trim().toLowerCase()}`;
@@ -573,6 +576,9 @@ export function buildMaktabReportDocumentHtml(options: ExportMaktabPdfOptions): 
         : 'background:#ecfdf5;color:#065f46;';
     const dataRows = feesSubset
       .map((f, i) => {
+        const liveStudent = resolveFeeStudent(f);
+        const displayStudentName = liveStudent?.name || f.studentName;
+        const displayStudentRoll = liveStudent?.roll || f.studentRoll;
         const g = resolveFeeGender(f);
         const isGirl = g === 'girl';
         const genderLabel = isGirl ? 'ছাত্রী' : 'ছাত্র';
@@ -585,9 +591,9 @@ export function buildMaktabReportDocumentHtml(options: ExportMaktabPdfOptions): 
         return `
           <tr data-pdf-break-safe="1" style="${rowStyle}">
             <td style="border:1px solid #cbd5e1;padding:0 3px;text-align:center;white-space:nowrap;font-size:10.2pt;${cellH}">${bn(startIndex + i + 1)}</td>
-            <td style="border:1px solid #cbd5e1;padding:0 3px;text-align:center;font-weight:800;font-size:10.4pt;color:#b45309;white-space:nowrap;${cellH}">${bn(f.studentRoll)}</td>
+            <td style="border:1px solid #cbd5e1;padding:0 3px;text-align:center;font-weight:800;font-size:10.4pt;color:#b45309;white-space:nowrap;${cellH}">${bn(displayStudentRoll)}</td>
             <td class="pdf-sutonny-name" style="border:1px solid #cbd5e1;padding:${cellPad};font-family:${STUDENT_NAME_FONT_FAMILY};font-weight:800;font-size:12.2pt;color:#020617;line-height:1.15;white-space:${padTo25 ? 'nowrap' : 'normal'};overflow:hidden;text-overflow:ellipsis;${cellH}">
-              ${escapeHtml(f.studentName)}
+              ${escapeHtml(displayStudentName)}
             </td>
             <td style="border:1px solid #cbd5e1;padding:0 2px;text-align:center;font-size:9.2pt;font-weight:800;color:${genderColor};white-space:nowrap;${cellH}">${genderLabel}</td>
             <td class="pdf-sutonny-date" style="border:1px solid #cbd5e1;padding:0 3px;text-align:center;font-family:${STUDENT_NAME_FONT_FAMILY};font-weight:800;font-size:10.6pt;color:#020617;white-space:nowrap;${cellH}">${formatDateDDMMYYYY(f.date, isBn)}</td>
@@ -670,19 +676,24 @@ export function buildMaktabReportDocumentHtml(options: ExportMaktabPdfOptions): 
   const buildBookSalesSectionHtml = (sectionPrefix = ''): string => {
     const rows = options.bookSales
       .map(
-        (s, i) => `
+        (s, i) => {
+          const liveBuyer = s.studentId && s.studentId !== 'general' ? studentByIdMap.get(String(s.studentId).trim()) : undefined;
+          const buyerName = liveBuyer?.name || s.studentName;
+          const buyerRoll = liveBuyer?.roll || s.studentRoll;
+          return `
           <tr data-pdf-break-safe="1" style="background:${i % 2 === 0 ? 'transparent' : 'rgba(241,245,249,0.22)'};break-inside:avoid;">
             <td style="border:1px solid #cbd5e1;padding:3px 3px;text-align:center;">${bn(i + 1)}</td>
-            <td style="border:1px solid #cbd5e1;padding:3px 3px;text-align:center;font-weight:800;color:#b45309;">${s.studentRoll && s.studentRoll !== 'N/A' ? bn(s.studentRoll) : '-'}</td>
+            <td style="border:1px solid #cbd5e1;padding:3px 3px;text-align:center;font-weight:800;color:#b45309;">${buyerRoll && buyerRoll !== 'N/A' ? bn(buyerRoll) : '-'}</td>
             <td class="pdf-sutonny-name" style="border:1px solid #cbd5e1;padding:3px 5px;font-family:${STUDENT_NAME_FONT_FAMILY};font-weight:800;font-size:11.8pt;color:#020617;">
-              ${escapeHtml(s.studentName)}
+              ${escapeHtml(buyerName)}
             </td>
             <td class="pdf-sutonny-date" style="border:1px solid #cbd5e1;padding:3px 3px;white-space:nowrap;text-align:center;font-family:${STUDENT_NAME_FONT_FAMILY};font-weight:800;font-size:10.5pt;color:#020617;">${formatDateDDMMYYYY(s.date, isBn)}</td>
             <td style="border:1px solid #cbd5e1;padding:3px 5px;color:#0f766e;font-weight:700;line-height:1.12;white-space:normal;word-break:break-word;">${escapeHtml(resolveBranchName(s.branchId))}</td>
             <td style="border:1px solid #cbd5e1;padding:3px 5px;white-space:normal;word-break:break-word;">${escapeHtml(s.bookName)} (${bn(s.quantity)}টি)</td>
             <td style="border:1px solid #cbd5e1;padding:3px 5px;text-align:right;font-weight:700;color:#1d4ed8;white-space:nowrap;">${cur(s.totalAmount)}</td>
           </tr>
-        `
+        `;
+        }
       )
       .join('');
 

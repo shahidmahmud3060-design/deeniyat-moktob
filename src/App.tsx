@@ -932,7 +932,7 @@ export default function App() {
     if (!isValidMin11Mobile(student.guardianPhone || '', true)) return;
 
     // Requirement: শিক্ষার্থীদের এক রোল দ্বিতীয়বার এন্ট্রি হবে না (শুধুমাত্র একই কেন্দ্র ও একই জেন্ডারের মধ্যে)
-    const studentGender = student.gender === 'girl' ? 'girl' : 'boy';
+    const studentGender: 'boy' | 'girl' = student.gender === 'girl' ? 'girl' : 'boy';
     const studentRollNum = parseRollToNumber(student.roll);
 
     const isDuplicateInCurrent = data.students.some((s) => {
@@ -972,18 +972,35 @@ export default function App() {
         ? prev.students.map((s) => (s.id === student.id ? student : s))
         : [...prev.students, student];
 
-      const updatedFeePayments = (prev.feePayments || []).map((fp) => {
+      const updatedFeePayments: FeePayment[] = (prev.feePayments || []).map((fp) => {
         if (fp.studentId === student.id) {
           return {
             ...fp,
             studentName: student.name,
             studentRoll: student.roll,
+            studentGender,
           };
         }
         return fp;
       });
 
-      return { ...prev, students: updatedStudents, feePayments: updatedFeePayments };
+      const updatedBookSales = (prev.bookSales || []).map((bs) => {
+        if (bs.studentId === student.id) {
+          return {
+            ...bs,
+            studentName: student.name,
+            studentRoll: student.roll,
+          };
+        }
+        return bs;
+      });
+
+      return {
+        ...prev,
+        students: updatedStudents,
+        feePayments: updatedFeePayments,
+        bookSales: updatedBookSales,
+      };
     });
 
     const existedStudent = data.students.some((s) => s.id === student.id);
@@ -991,6 +1008,45 @@ export default function App() {
       { entity: 'student', action: 'upsert', id: student.id, branchId: student.branchId, payload: student },
       firebaseUser ? () => upsertStudentToFirestore(firebaseUser.uid, student) : undefined
     );
+
+    const changedFees: FeePayment[] = (data.feePayments || [])
+      .filter(
+        (fp) =>
+          fp.studentId === student.id &&
+          (fp.studentName !== student.name ||
+            fp.studentRoll !== student.roll ||
+            fp.studentGender !== studentGender)
+      )
+      .map((fp) => ({
+        ...fp,
+        studentName: student.name,
+        studentRoll: student.roll,
+        studentGender,
+      }));
+    changedFees.forEach((fp) => {
+      syncMutation(
+        { entity: 'feePayment', action: 'upsert', id: fp.id, branchId: fp.branchId, payload: fp },
+        firebaseUser ? () => upsertFeePaymentToFirestore(firebaseUser.uid, fp) : undefined
+      );
+    });
+
+    const changedBookSales = (data.bookSales || [])
+      .filter(
+        (bs) =>
+          bs.studentId === student.id &&
+          (bs.studentName !== student.name || bs.studentRoll !== student.roll)
+      )
+      .map((bs) => ({
+        ...bs,
+        studentName: student.name,
+        studentRoll: student.roll,
+      }));
+    changedBookSales.forEach((bs) => {
+      syncMutation(
+        { entity: 'bookSale', action: 'upsert', id: bs.id, branchId: bs.branchId, payload: bs },
+        firebaseUser ? () => upsertBookSaleToFirestore(firebaseUser.uid, bs) : undefined
+      );
+    });
     triggerSuccessFeedback(
       isBn
         ? existedStudent
@@ -3177,6 +3233,7 @@ export default function App() {
           <IncomeModal
             isOpen={isIncomeModalOpen}
             onClose={() => setIsIncomeModalOpen(false)}
+            students={effectiveData.students}
             feePayments={effectiveData.feePayments}
             bookSales={effectiveData.bookSales}
             otherIncomes={effectiveData.otherIncomes || []}
